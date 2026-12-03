@@ -1,0 +1,103 @@
+/*
+ * The team board. Plain CSS on STRIUX tokens (from @stri/auth/ui/tokens.css),
+ * so it works the same in a Tailwind tool (Grounds) and one without (Trials).
+ * Each tool's accent comes through --stri-accent; nothing here names a team colour.
+ * Fallbacks are for a page that has not loaded the tokens.
+ */
+.tb {
+  --tb-border: var(--stri-border, #d9dde3);
+  --tb-muted: var(--stri-muted-fg, #5b6573);
+  --tb-bg: var(--stri-bg, #fff);
+  --tb-soft: var(--stri-muted, #f4f6f8);
+  --tb-accent: var(--stri-accent, #263a58);
+  --tb-accent-tint: var(--stri-accent-tint, #e8edf5);
+  --tb-good: var(--stri-good, #057c56);
+  --tb-bad: var(--stri-bad, #b42318);
+  --tb-bad-tint: var(--stri-bad-tint, #fde8e6);
+  --tb-warn-tint: var(--stri-warn-tint, #fdf3dc);
+  --tb-info-tint: var(--stri-info-tint, #e3f1fb);
+  --tb-radius: var(--stri-radius, 6px);
+  font-family: var(--stri-font, Montserrat, system-ui, sans-serif);
+  font-size: 13px;
+  color: var(--stri-fg, #1d2430);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tb-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tb-title { font-size: 15px; }
+.tb-spacer { flex: 1; }
+.tb-nav, .tb-modes { display: inline-flex; }
+.tb-bar button {
+  font: inherit; padding: 4px 10px; border: 1px solid var(--tb-border); background: var(--tb-bg);
+  cursor: pointer; color: inherit;
+}
+.tb-nav button:first-child, .tb-modes button:first-child { border-radius: var(--tb-radius) 0 0 var(--tb-radius); }
+.tb-nav button:last-child, .tb-modes button:last-child { border-radius: 0 var(--tb-radius) var(--tb-radius) 0; }
+.tb-nav button + button, .tb-modes button + button { border-left: 0; }
+.tb-modes button[aria-pressed="true"] { background: var(--tb-accent); color: var(--stri-on-accent, #fff); border-color: var(--tb-accent); }
+.tb-bar button:focus-visible { outline: 2px solid var(--stri-ring, var(--tb-accent)); outline-offset: 1px; }
+.tb-tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--tb-soft); color: var(--tb-muted); }
+.tb-error { padding: 6px 10px; border-radius: var(--tb-radius); background: var(--tb-bad-tint); color: var(--tb-bad); }
+
+.tb-scroll { overflow: auto; border: 1px solid var(--tb-border); border-radius: var(--tb-radius); max-height: 75vh; }
+.tb-grid { display: grid; min-width: max-content; }
+.tb-grid[aria-busy="true"] { opacity: .6; }
+
+.tb-corner, .tb-day {
+  position: sticky; top: 0; z-index: 3; background: var(--tb-soft);
+  border-bottom: 1px solid var(--tb-border); padding: 6px 8px;
+}
+.tb-corner { left: 0; z-index: 4; border-right: 1px solid var(--tb-border); }
+.tb-day { font-size: 12px; color: var(--tb-muted); white-space: nowrap; border-left: 1px solid var(--tb-border); }
+.tb-day b { color: var(--stri-fg, #1d2430); }
+.tb-day[data-today] { box-shadow: inset 0 -3px 0 var(--tb-accent); color: var(--tb-accent); }
+
+.tb-person {
+  position: sticky; left: 0; z-index: 2; background: var(--tb-bg);
+  border-right: 1px solid var(--tb-border); border-bottom: 1px solid var(--tb-border);
+  padding: 6px 8px; display: flex; align-items: flex-start; gap: 6px;
+}
+.tb-person[data-planned] { background: var(--tb-accent-tint); font-weight: 600; }
+.tb-person[data-guest] { color: var(--tb-muted); font-style: italic; }
+.tb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-badge { font-size: 10px; font-style: normal; padding: 0 5px; border-radius: 4px; background: var(--tb-accent-tint); color: var(--tb-accent); }
+.tb-badge-guest { background: var(--tb-soft); color: var(--tb-muted); }
+
+.tb-cell {
+  position: relative; min-height: 44px; padding: 4px 4px 16px;
+  border-left: 1px solid var(--tb-border); border-bottom: 1px solid var(--tb-border);
+  display: flex; flex-direction: column; gap: 3px; background: var(--tb-bg);
+}
+.tb-cell[data-weekend] { background: var(--tb-soft); }
+.tb-cell[data-away="away"] { background: var(--tb-bad-tint); }
+.tb-cell[data-away="remote"] { background: var(--tb-warn-tint); }
+.tb-cell[data-away="offsite"] { background: var(--tb-info-tint); }
+.tb-cell[data-over] { outline: 2px dashed var(--tb-accent); outline-offset: -3px; }
+.tb-cell[data-crowded] { box-shadow: inset 3px 0 0 var(--tb-bad); }
+.tb-cell[data-locked] { cursor: not-allowed; }
+.tb-away { font-size: 10px; font-weight: 600; align-self: flex-start; padding: 0 5px; border-radius: 4px; background: rgba(0,0,0,.06); }
+.tb-hours { position: absolute; right: 5px; bottom: 2px; font-size: 10px; color: var(--tb-muted); }
+.tb-hours[data-over] { color: var(--tb-bad); font-weight: 600; }
+.tb-add { font: inherit; font-size: 12px; padding: 3px 5px; border: 1px solid var(--tb-accent); border-radius: 4px; }
+
+.tb-card {
+  border: 1px solid var(--tb-border); border-radius: 4px; background: var(--tb-soft);
+  padding: 3px 6px; font-size: 12px; cursor: grab; user-select: none; touch-action: none;
+}
+.tb[data-readonly] .tb-card { cursor: pointer; }
+.tb-card:hover { box-shadow: var(--stri-shadow, 0 1px 3px rgba(0,0,0,.15)); }
+.tb-card[data-dragging] { opacity: .6; box-shadow: var(--stri-shadow-lg, 0 4px 12px rgba(0,0,0,.2)); }
+.tb-card[data-status="Completed"] { background: var(--tb-good); border-color: var(--tb-good); color: #fff; }
+.tb-card[data-status="Cancelled"] { opacity: .5; text-decoration: line-through; }
+.tb-card[data-overdue] { border-color: var(--tb-bad); box-shadow: inset 3px 0 0 var(--tb-bad); }
+.tb-card[data-compact] { padding: 1px 4px; font-size: 11px; }
+.tb-card-label { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-card-notes { font-size: 11px; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tb-rail h3 { margin: 4px 0; font-size: 13px; }
+.tb-rail h3 span { font-weight: 400; color: var(--tb-muted); }
+.tb-rail-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tb-rail-list .tb-card { max-width: 14rem; }
