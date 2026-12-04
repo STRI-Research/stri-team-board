@@ -1,4 +1,4 @@
-import type { BoardJob, BoardPerson, JobPatch, Team } from "./types.ts";
+import type { BoardJob, BoardPerson, JobPatch, Team } from "./types";
 
 /**
  * Turns people and jobs into one team's board: which rows, which cells, what

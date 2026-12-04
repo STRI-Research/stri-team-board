@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addDays, step, today, visibleDays, type ViewMode } from "../dates.ts";
-import type { JobStore } from "../store.ts";
-import type { BoardJob, JobPatch, NewJob, Team } from "../types.ts";
+import { addDays, step, today, visibleDays, type ViewMode } from "../dates";
+import type { JobStore } from "../store";
+import type { BoardJob, JobPatch, NewJob, Team } from "../types";
 
 /**
  * The board's state: which days are in view and this team's jobs for them,

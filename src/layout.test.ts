@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PLANNED_ROW, buildBoard, cellHours, cellId, dropPatch, isOverdue } from "./layout.ts";
-import { addDays, today, visibleDays } from "./dates.ts";
-import { memoryJobStore } from "./store.ts";
-import { administration, syncPeople } from "./server/administration.ts";
-import type { BoardJob, BoardPerson } from "./types.ts";
+import { PLANNED_ROW, buildBoard, cellHours, cellId, dropPatch, isOverdue } from "./layout";
+import { addDays, today, visibleDays } from "./dates";
+import { memoryJobStore } from "./store";
+import { administration, syncPeople } from "./server/administration";
+import type { BoardJob, BoardPerson } from "./types";
 
 const days = visibleDays("2026-12-07", "week");
 const person = (id: string, teams: string[], extra: Partial<BoardPerson> = {}): BoardPerson => ({

@@ -1,4 +1,4 @@
-import type { BoardPerson, Team } from "../types.ts";
+import type { BoardPerson, Team } from "../types";
 
 /**
  * Server-side client for Administration, the master of the Research staff

@@ -1,4 +1,4 @@
-import type { BoardJob, JobPatch, NewJob, Team } from "./types.ts";
+import type { BoardJob, JobPatch, NewJob, Team } from "./types";
 
 /**
  * Where a tool keeps its jobs. Each tool owns its own (Sam, 3 Dec 2026): the

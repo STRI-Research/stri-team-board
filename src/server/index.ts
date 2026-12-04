@@ -1,1 +1,1 @@
-export * from "./administration.ts";
+export * from "./administration";

@@ -5,13 +5,13 @@ import {
   DndContext, PointerSensor, KeyboardSensor, useDraggable, useDroppable, useSensor, useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { dayLabel, isWeekend, today, type ViewMode } from "../dates.ts";
+import { dayLabel, isWeekend, today, type ViewMode } from "../dates";
 import {
   PLANNED_ROW, STANDARD_DAY_HOURS, buildBoard, cellHours, cellId, dropPatch, isOverdue, type BoardRow,
-} from "../layout.ts";
-import type { JobStore } from "../store.ts";
-import type { AwayMap, AwayState, BoardJob, BoardPerson, Team } from "../types.ts";
-import { useBoard } from "./use-board.ts";
+} from "../layout";
+import type { JobStore } from "../store";
+import type { AwayMap, AwayState, BoardJob, BoardPerson, Team } from "../types";
+import { useBoard } from "./use-board";
 
 export interface TeamBoardProps {
   team: Team;
