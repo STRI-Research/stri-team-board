@@ -10,6 +10,8 @@ export interface JobStore {
   list(team: Team, from: string, to: string): Promise<BoardJob[]>;
   create(job: NewJob): Promise<BoardJob>;
   update(id: string, patch: JobPatch): Promise<BoardJob | void>;
+  /** Delete outright. Leave it out and the board offers no Delete. */
+  remove?(id: string): Promise<void>;
 }
 
 /**
@@ -42,6 +44,7 @@ export function httpJobStore(base: string, init?: RequestInit): JobStore {
     },
     create: (job) => call<BoardJob>(base, "POST", job),
     update: (id, patch) => call<BoardJob | void>(`${base}/${encodeURIComponent(id)}`, "PATCH", patch),
+    remove: (id) => call<void>(`${base}/${encodeURIComponent(id)}`, "DELETE"),
   };
 }
 
@@ -65,6 +68,9 @@ export function memoryJobStore(seed: BoardJob[] = []): JobStore & { all(): Board
       jobs = jobs.map((j) => (j.id === id ? { ...j, ...patch } : j));
       const j = jobs.find((x) => x.id === id);
       return j && { ...j };
+    },
+    async remove(id) {
+      jobs = jobs.filter((j) => j.id !== id);
     },
   };
 }

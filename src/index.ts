@@ -4,3 +4,4 @@ export * from "./layout";
 export * from "./store";
 export { useBoard, type BoardState } from "./ui/use-board";
 export { TeamBoard, type TeamBoardProps } from "./ui/TeamBoard";
+export { JobPanel, type JobPanelProps, type PanelTarget } from "./ui/JobPanel";

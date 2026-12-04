@@ -66,8 +66,23 @@ export function useBoard(team: Team, store: JobStore, opts: { mode?: ViewMode; s
     }
   }, [store, team, refresh]);
 
+  const remove = useCallback(async (id: string): Promise<boolean> => {
+    if (!store.remove) return false;
+    const was = jobsRef.current.find((j) => j.id === id);
+    setJobs((list) => list.filter((j) => j.id !== id));
+    try {
+      await store.remove(id);
+      void refresh();
+      return true;
+    } catch (e) {
+      if (was) setJobs((list) => [...list, was]);
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  }, [store, refresh]);
+
   return {
-    team, mode, setMode, days, jobs, loading, error, refresh, update, create,
+    team, mode, remove, setMode, days, jobs, loading, error, refresh, update, create,
     prev: () => setStart((s) => addDays(s, -step(mode))),
     next: () => setStart((s) => addDays(s, step(mode))),
     goToday: () => setStart(today()),

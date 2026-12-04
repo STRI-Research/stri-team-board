@@ -40,8 +40,10 @@ export interface BoardJob {
   /** yyyy-mm-dd, or null for a job not yet given a day. */
   date: string | null;
   status: JobStatus;
-  /** What the card says. */
+  /** What the card says. For a job made from a template, the template's name. */
   label: string;
+  /** The template it was made from, if any (the tool's own job list). */
+  templateId?: string | null;
   notes?: string;
   /** Planned hours, counted against the day. */
   hours?: number | null;
@@ -55,6 +57,7 @@ export interface JobPatch {
   date?: string | null;
   status?: JobStatus;
   label?: string;
+  templateId?: string | null;
   notes?: string;
   hours?: number | null;
 }
@@ -62,6 +65,16 @@ export interface JobPatch {
 export interface NewJob extends JobPatch {
   team: Team;
   label: string;
+}
+
+/** A standard job a tool offers when adding or changing one (the Planner's
+ *  job templates). */
+export interface JobTemplateOption {
+  id: string;
+  name: string;
+  category?: string | null;
+  /** Usual hours, filled in when picked. */
+  hours?: number | null;
 }
 
 /** Who is away (from Administration once absences move there). Neutral only:

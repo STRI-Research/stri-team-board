@@ -104,3 +104,12 @@ test("syncPeople reads every page and fetches each person once", async () => {
   assert.deepEqual([up, gone, other], [["p1"], ["p2"], ["s1"]]);
   assert.equal(calls.filter((c) => c.includes("/staff/p1")).length, 1);
 });
+
+test("the job panel sends only what changed", async () => {
+  const { diff } = await import("./ui/JobPanel");
+  const base = { templateId: "", label: "Mow", assigneeId: "ann", date: "2026-12-07", status: "Scheduled" as const, hours: "2", notes: "" };
+  assert.deepEqual(diff(base, base), {});
+  assert.deepEqual(diff(base, { ...base, assigneeId: PLANNED_ROW, hours: "" }), { assigneeId: null, hours: null });
+  assert.deepEqual(diff(base, { ...base, templateId: "t1" }), { templateId: "t1" });
+  assert.deepEqual(diff({ ...base, templateId: "t1", label: "" }, { ...base, templateId: "", label: "Roll" }), { templateId: null, label: "Roll" });
+});

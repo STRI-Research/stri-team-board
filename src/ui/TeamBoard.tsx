@@ -10,8 +10,9 @@ import {
   PLANNED_ROW, STANDARD_DAY_HOURS, buildBoard, cellHours, cellId, dropPatch, isOverdue, type BoardRow,
 } from "../layout";
 import type { JobStore } from "../store";
-import type { AwayMap, AwayState, BoardJob, BoardPerson, Team } from "../types";
+import type { AwayMap, AwayState, BoardJob, BoardPerson, JobPatch, JobTemplateOption, NewJob, Team } from "../types";
 import { useBoard } from "./use-board";
+import { JobPanel, type PanelTarget } from "./JobPanel";
 
 export interface TeamBoardProps {
   team: Team;
@@ -25,9 +26,14 @@ export interface TeamBoardProps {
   /** Whether the signed-in person may change this row (a User only their
    *  own, a Team Admin any). Defaults to every row. */
   canEditRow?: (rowId: string) => boolean;
-  /** Open the tool's own job panel. */
+  /** The tool's standard jobs, offered in the job panel and new-job form. */
+  templates?: JobTemplateOption[];
+  /** The tool's own fields under the shared ones in the job panel (Grounds'
+   *  plots and trials, say). Not shown on a new job. */
+  jobExtras?: (job: BoardJob) => ReactNode;
+  /** Replace the built-in job panel with the tool's own. */
   onJobClick?: (job: BoardJob) => void;
-  /** The tool's own new-job form. Without it, a double-click adds a job by name in the cell. */
+  /** Replace the built-in new-job form with the tool's own. */
   onCreate?: (rowId: string | null, day: string) => void;
   /** Jobs in one cell at which it is flagged as crowded (the Planner's conflict threshold). */
   crowdedAt?: number;
@@ -39,11 +45,20 @@ export interface TeamBoardProps {
 const AWAY_LABEL: Record<AwayState, string> = { away: "Away", remote: "WFH", offsite: "Off-site" };
 
 export function TeamBoard(props: TeamBoardProps) {
-  const { team, people, store, away, readOnly = false, canEditRow = () => true, onJobClick, onCreate, crowdedAt = 4, actions } = props;
+  const { team, people, store, away, readOnly = false, canEditRow = () => true, templates, jobExtras, crowdedAt = 4, actions } = props;
   const board = useBoard(team, store, { mode: props.mode });
   const layout = useMemo(() => buildBoard(team, people, board.jobs, board.days), [team, people, board.jobs, board.days]);
-  const [adding, setAdding] = useState<string | null>(null);
+  const [panel, setPanel] = useState<PanelTarget | null>(null);
   const now = today();
+
+  const openJob = props.onJobClick ?? ((job: BoardJob) => setPanel({ kind: "edit", job }));
+  const startNew = (rowId: string | null, day: string | null) => {
+    if (props.onCreate) props.onCreate(rowId, day ?? now);
+    else setPanel({ kind: "new", assigneeId: rowId, date: day });
+  };
+  // The toolbar's New job: onto planned work if this person may, else their own row.
+  const newRow = canEditRow(PLANNED_ROW) ? null : layout.rows.find((r) => !r.planned && canEditRow(r.id))?.id ?? null;
+  const canAdd = !readOnly && (canEditRow(PLANNED_ROW) || newRow !== null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -60,10 +75,9 @@ export function TeamBoard(props: TeamBoardProps) {
     void board.update(job.id, patch);
   }
 
-  async function add(row: BoardRow, day: string, label: string) {
-    setAdding(null);
-    if (!label.trim()) return;
-    await board.create({ label: label.trim(), assigneeId: row.planned ? null : row.id, date: day, status: "Scheduled" });
+  async function savePanel(target: PanelTarget, input: JobPatch | Omit<NewJob, "team">): Promise<boolean> {
+    if (target.kind === "new") return (await board.create(input as Omit<NewJob, "team">)) !== null;
+    return board.update(target.job.id, input as JobPatch);
   }
 
   const cols = `minmax(11rem, 14rem) repeat(${board.days.length}, minmax(${board.mode === "month" ? "4.5rem" : "8rem"}, 1fr))`;
@@ -85,6 +99,9 @@ export function TeamBoard(props: TeamBoardProps) {
           ))}
         </div>
         {readOnly && <span className="tb-tag">Read-only</span>}
+        {canAdd && (
+          <button type="button" className="tb-primary" onClick={() => startNew(newRow, now)}>New job</button>
+        )}
         <span className="tb-spacer" />
         {actions}
       </div>
@@ -117,11 +134,8 @@ export function TeamBoard(props: TeamBoardProps) {
                       editable={editable}
                       draggable={!readOnly}
                       compact={board.mode === "month"}
-                      adding={adding === key}
-                      onStartAdd={() => (onCreate ? onCreate(row.planned ? null : row.id, d) : setAdding(key))}
-                      onAdd={(label) => add(row, d, label)}
-                      onCancelAdd={() => setAdding(null)}
-                      onJobClick={onJobClick}
+                      onStartAdd={() => startNew(row.planned ? null : row.id, d)}
+                      onJobClick={openJob}
                     />
                   );
                 })}
@@ -135,12 +149,27 @@ export function TeamBoard(props: TeamBoardProps) {
             <h3>Not yet given a day <span>{layout.unscheduled.length}</span></h3>
             <div className="tb-rail-list">
               {layout.unscheduled.map((j) => (
-                <Card key={j.id} job={j} now={now} draggable={!readOnly} onClick={onJobClick} />
+                <Card key={j.id} job={j} now={now} draggable={!readOnly && canEditRow(j.assigneeId ?? PLANNED_ROW)} onClick={openJob} />
               ))}
             </div>
           </div>
         )}
       </DndContext>
+
+      {panel && (
+        <JobPanel
+          target={panel}
+          rows={layout.rows}
+          templates={templates}
+          readOnly={readOnly || (panel.kind === "edit" && !canEditRow(panel.job.assigneeId ?? PLANNED_ROW))}
+          canEditRow={canEditRow}
+          canDelete={!!store.remove}
+          extras={panel.kind === "edit" ? jobExtras?.(panel.job) : undefined}
+          onSave={(input) => savePanel(panel, input)}
+          onDelete={panel.kind === "edit" ? () => board.remove(panel.job.id) : undefined}
+          onClose={() => setPanel(null)}
+        />
+      )}
     </div>
   );
 }
@@ -168,10 +197,7 @@ interface CellProps {
   editable: boolean;
   draggable: boolean;
   compact: boolean;
-  adding: boolean;
   onStartAdd(): void;
-  onAdd(label: string): void;
-  onCancelAdd(): void;
   onJobClick?: (job: BoardJob) => void;
 }
 
@@ -188,24 +214,12 @@ function Cell(p: CellProps) {
       data-crowded={p.crowded || undefined}
       data-locked={!p.editable || undefined}
       onDoubleClick={() => p.editable && p.onStartAdd()}
-      title={p.editable ? undefined : "You can't change this row"}
+      title={p.editable ? "Double-click to add a job" : "You can't change this row"}
     >
       {p.away && <span className="tb-away">{AWAY_LABEL[p.away]}</span>}
       {p.jobs.map((j) => (
         <Card key={j.id} job={j} now={p.now} draggable={p.draggable && p.editable} compact={p.compact} onClick={p.onJobClick} />
       ))}
-      {p.adding && (
-        <input
-          className="tb-add" autoFocus placeholder="New job, then Enter"
-          onKeyDown={(e) => {
-            // Empty the box first, so the blur that follows adds nothing twice.
-            const v = e.currentTarget.value;
-            if (e.key === "Enter") { e.currentTarget.value = ""; p.onAdd(v); }
-            if (e.key === "Escape") { e.currentTarget.value = ""; p.onCancelAdd(); }
-          }}
-          onBlur={(e) => p.onAdd(e.currentTarget.value)}
-        />
-      )}
       {hours > 0 && !p.compact && (
         <span className="tb-hours" data-over={hours > STANDARD_DAY_HOURS || undefined}>{fmtHours(hours)}</span>
       )}

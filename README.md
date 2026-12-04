@@ -29,15 +29,18 @@ const store = httpJobStore("/api/board/jobs"); // the tool's own routes, behind 
   store={store}
   away={away}                  // Map<"personId::yyyy-mm-dd", "away"|"remote"|"offsite">
   canEditRow={(id) => isTeamAdmin || id === me}
-  onJobClick={openJobPanel}    // the tool's own job panel
+  templates={templates}        // the tool's standard jobs: { id, name, category?, hours? }
+  jobExtras={(job) => <Extras job={job} />}  // the tool's own fields in the job panel
 />
 ```
 
+- **Job panel and new-job form** are built in. Clicking a card opens the panel (job, person, day, status, hours, notes, delete). Double-clicking a cell, or **New job**, opens the form. A job is either one of the tool's templates or a typed name. `onJobClick` / `onCreate` replace either with the tool's own.
 - **Read-only** (`readOnly`) is for Administration's all-teams view for admins: nothing can be dragged or added.
-- **`JobStore`** (`list`, `create`, `update`) is the only way the board reaches jobs. `httpJobStore(base)` expects these routes:
+- **`JobStore`** (`list`, `create`, `update`, and optionally `remove`) is the only way the board reaches jobs. Without `remove` there is no Delete. `httpJobStore(base)` expects these routes:
   - `GET {base}?team=&from=&to=` returning `{ items }`
   - `POST {base}`
   - `PATCH {base}/{id}`
+  - `DELETE {base}/{id}`
 
   For tests and previews there is `memoryJobStore()`.
 - **Styling** is plain CSS on the STRIUX tokens (`--stri-accent` and the rest from `@stri/auth/ui/tokens.css`). It works the same in a Tailwind tool (Grounds) and in one without Tailwind (Trials). Each tool's accent colour comes through. There is no Tailwind dependency.
@@ -60,21 +63,21 @@ await admin.reportMembers("Grounds", usersOfThisTool, true);      // the tool's 
   - `staff:write` only to add people who never sign in.
 - **Don't point `baseUrl` at a host that redirects.** A redirect drops the API key, so the client refuses to follow one.
 
-## Lifted so far (v0.1.0)
+## Lifted so far (v0.2.0)
 
 | From the Planner | Here |
 |---|---|
 | `PlanningGrid`, `GridCell`, `JobCard` | `TeamBoard` (one team, a planned-work row, guests, away, hours, crowded and overdue flags, drag to move, double-click to add) |
 | `use-planning-data` | `useBoard` (day, week or month view, rolling window, optimistic moves that roll back) |
 | unscheduled jobs | the "Not yet given a day" rail |
+| `JobDrawer`, `CreateJobModal` | `JobPanel` (shared fields; each tool's own in `jobExtras`) |
 
 Still to bring across, in the order the tools need them:
-1. `JobDrawer` and `CreateJobModal`, as slots the tool fills (templates, plots and trials differ by tool).
-2. `DayPlanner` and `MonthCalendar`.
-3. Bulk select and the job menu.
-4. Each viewer's own person order.
-5. Day hours / TOIL once Administration holds them.
-6. Weather chips.
+1. `DayPlanner` and `MonthCalendar`.
+2. Bulk select and the job menu.
+3. Each viewer's own person order.
+4. Day hours / TOIL once Administration holds them.
+5. Weather chips.
 
 ## Develop
 
