@@ -92,13 +92,13 @@ export function TeamBoard(props: TeamBoardProps) {
 
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
         <div className="tb-scroll">
-          <div className="tb-grid" style={{ gridTemplateColumns: cols }} aria-busy={board.loading}>
+          <div className="tb-grid" style={{ gridTemplateColumns: cols }} aria-busy={board.loading} data-compact={board.mode === "month" || undefined}>
             <div className="tb-corner" />
             {board.days.map((d) => {
               const l = dayLabel(d);
               return (
                 <div key={d} className="tb-day" data-weekend={isWeekend(d) || undefined} data-today={d === now || undefined}>
-                  <span>{l.weekday}</span> <b>{l.day}</b> <span>{l.month}</span>
+                  <span className="tb-weekday">{l.weekday}</span> <b>{l.day}</b> <span className="tb-month">{l.month}</span>
                 </div>
               );
             })}
