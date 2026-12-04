@@ -10,7 +10,7 @@
   --tb-bg: var(--stri-bg, #fff);
   --tb-soft: var(--stri-muted, #f4f6f8);
   --tb-accent: var(--stri-accent, #263a58);
-  --tb-accent-tint: var(--stri-accent-tint, var(--stri-accent-quiet, #e8edf5));
+  --tb-accent-tint: var(--stri-accent-tint, color-mix(in srgb, var(--tb-accent) 12%, #fff));
   --tb-good: var(--stri-good, #057c56);
   --tb-bad: var(--stri-bad, #b42318);
   --tb-bad-tint: var(--stri-bad-tint, #fde8e6);
