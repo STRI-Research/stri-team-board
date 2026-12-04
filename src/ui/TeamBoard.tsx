@@ -7,7 +7,7 @@ import {
 } from "@dnd-kit/core";
 import { dayLabel, isWeekend, today, type ViewMode } from "../dates";
 import {
-  PLANNED_ROW, STANDARD_DAY_HOURS, buildBoard, cellHours, cellId, dropPatch, isOverdue, type BoardRow,
+  PLANNED_ROW, STANDARD_DAY_HOURS, buildBoard, cellHours, cellId, dropPatch, isOverdue, isOwn, type BoardRow,
 } from "../layout";
 import type { JobStore } from "../store";
 import type { AwayMap, AwayState, BoardJob, BoardPerson, JobPatch, JobTemplateOption, NewJob, Team } from "../types";
@@ -70,6 +70,8 @@ export function TeamBoard(props: TeamBoardProps) {
     const job = e.active.data.current?.job as BoardJob | undefined;
     const patch = dropPatch(String(e.over.id));
     if (!job || !patch) return;
+    // Another team's job is changed in that team's app.
+    if (!isOwn(job, team)) return;
     if (!canEditRow(patch.assigneeId ?? PLANNED_ROW)) return;
     if (job.assigneeId === patch.assigneeId && job.date === patch.date) return;
     void board.update(job.id, patch);
@@ -134,6 +136,7 @@ export function TeamBoard(props: TeamBoardProps) {
                       editable={editable}
                       draggable={!readOnly}
                       compact={board.mode === "month"}
+                      team={team}
                       onStartAdd={() => startNew(row.planned ? null : row.id, d)}
                       onJobClick={openJob}
                     />
@@ -149,7 +152,7 @@ export function TeamBoard(props: TeamBoardProps) {
             <h3>Not yet given a day <span>{layout.unscheduled.length}</span></h3>
             <div className="tb-rail-list">
               {layout.unscheduled.map((j) => (
-                <Card key={j.id} job={j} now={now} draggable={!readOnly && canEditRow(j.assigneeId ?? PLANNED_ROW)} onClick={openJob} />
+                <Card key={j.id} job={j} now={now} team={team} draggable={!readOnly && canEditRow(j.assigneeId ?? PLANNED_ROW)} onClick={openJob} />
               ))}
             </div>
           </div>
@@ -161,7 +164,8 @@ export function TeamBoard(props: TeamBoardProps) {
           target={panel}
           rows={layout.rows}
           templates={templates}
-          readOnly={readOnly || (panel.kind === "edit" && !canEditRow(panel.job.assigneeId ?? PLANNED_ROW))}
+          readOnly={readOnly || (panel.kind === "edit" && (!isOwn(panel.job, team) || !canEditRow(panel.job.assigneeId ?? PLANNED_ROW)))}
+          lockedReason={panel.kind === "edit" && !isOwn(panel.job, team) ? `This is a ${panel.job.team} job. It is changed in the ${panel.job.team} app.` : undefined}
           canEditRow={canEditRow}
           canDelete={!!store.remove}
           extras={panel.kind === "edit" ? jobExtras?.(panel.job) : undefined}
@@ -197,6 +201,8 @@ interface CellProps {
   editable: boolean;
   draggable: boolean;
   compact: boolean;
+  /** The board's team: other teams' jobs show read-only. */
+  team: Team;
   onStartAdd(): void;
   onJobClick?: (job: BoardJob) => void;
 }
@@ -218,7 +224,7 @@ function Cell(p: CellProps) {
     >
       {p.away && <span className="tb-away">{AWAY_LABEL[p.away]}</span>}
       {p.jobs.map((j) => (
-        <Card key={j.id} job={j} now={p.now} draggable={p.draggable && p.editable} compact={p.compact} onClick={p.onJobClick} />
+        <Card key={j.id} job={j} now={p.now} team={p.team} draggable={p.draggable && p.editable && isOwn(j, p.team)} compact={p.compact} onClick={p.onJobClick} />
       ))}
       {hours > 0 && !p.compact && (
         <span className="tb-hours" data-over={hours > STANDARD_DAY_HOURS || undefined}>{fmtHours(hours)}</span>
@@ -227,7 +233,8 @@ function Cell(p: CellProps) {
   );
 }
 
-function Card({ job, now, draggable, compact, onClick }: { job: BoardJob; now: string; draggable: boolean; compact?: boolean; onClick?: (j: BoardJob) => void }) {
+function Card({ job, now, team, draggable, compact, onClick }: { job: BoardJob; now: string; team: Team; draggable: boolean; compact?: boolean; onClick?: (j: BoardJob) => void }) {
+  const foreign = !isOwn(job, team);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: job.id, data: { job }, disabled: !draggable });
   return (
     <div
@@ -238,11 +245,13 @@ function Card({ job, now, draggable, compact, onClick }: { job: BoardJob; now: s
       data-overdue={isOverdue(job, now) || undefined}
       data-dragging={isDragging || undefined}
       data-compact={compact || undefined}
+      data-foreign={foreign || undefined}
       style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 50 } : undefined}
       onClick={() => onClick?.(job)}
       onDoubleClick={(e) => e.stopPropagation()}
-      title={job.notes ? `${job.label}\n${job.notes}` : job.label}
+      title={`${foreign ? `${job.team}: ` : ""}${job.label}${job.notes ? `\n${job.notes}` : ""}`}
     >
+      {foreign && <span className="tb-card-team">{job.team}</span>}
       <div className="tb-card-label">{job.label || "Untitled job"}</div>
       {job.notes && !compact && <div className="tb-card-notes">{job.notes}</div>}
     </div>

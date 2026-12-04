@@ -10,6 +10,12 @@ The five teams are Administration, Grounds, Trials, Laboratory and Software. Eac
 
 The package ships TypeScript source, like `@stri/auth`. Add it to `transpilePackages` in `next.config`.
 
+## A row is its person's whole day
+
+All Research work is kept in Research Administration (Sam, 4 Dec 2026). A row shows every job its person has in view, from any team. Another team's jobs are shown dashed, with the team's name. They can't be dragged, and their panel opens read-only: they are changed in that team's app. Planned work and the "not yet given a day" rail hold only this team's jobs.
+
+On the server, `administration(...)` reads a board (`boardJobs`), the team's standard jobs (`templates`), and adds, changes and deletes jobs as the signed-in person (`createJob`, `updateJob`, `deleteJob`; `actor` is their Suite session token). Administration decides who may change what.
+
 ## The one rule: a job carries its team
 
 The Planner decided a job's team in three different ways: from the assignee's row, from `scheduled_jobs.team`, or from `people.team`. The board uses one: **a job is on a board when `job.team` is that board's team**. Who holds the job doesn't change this. Someone from another team who holds one of this team's jobs appears as a **guest** row. Dragging a job changes its person and its day, never its team.

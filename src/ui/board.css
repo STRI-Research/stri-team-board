@@ -166,3 +166,9 @@
 .tb-statuses button[aria-pressed="true"] { background: var(--tb-accent); border-color: var(--tb-accent); color: var(--stri-on-accent, #fff); }
 .tb-statuses button[aria-pressed="true"][data-status="Completed"] { background: var(--tb-good); border-color: var(--tb-good); }
 .tb-statuses button[aria-pressed="true"][data-status="Cancelled"] { background: var(--tb-muted); border-color: var(--tb-muted); }
+
+/* Another team's job on one of this board's people: shown so the row is the
+   person's whole day, changed only in that team's app. */
+.tb-card[data-foreign] { background: transparent; border-style: dashed; color: var(--tb-muted); cursor: pointer; }
+.tb-card[data-foreign][data-status="Completed"] { background: transparent; border-color: var(--tb-good); color: var(--tb-good); }
+.tb-card-team { float: right; margin-left: 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; opacity: .8; }

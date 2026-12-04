@@ -100,14 +100,28 @@ export function buildBoard(team: Team, people: BoardPerson[], jobs: BoardJob[], 
 
   const cells = new Map<string, BoardJob[]>();
   const unscheduled: BoardJob[] = [];
+  const put = (key: string, j: BoardJob) => {
+    const list = cells.get(key);
+    if (list) list.push(j); else cells.set(key, [j]);
+  };
   for (const j of mine) {
     if (!j.date) { unscheduled.push(j); continue; }
     if (!inView.has(j.date)) continue;
-    const key = cellId(j.assigneeId ?? PLANNED_ROW, j.date);
-    const list = cells.get(key);
-    if (list) list.push(j); else cells.set(key, [j]);
+    put(cellId(j.assigneeId ?? PLANNED_ROW, j.date), j);
+  }
+  // A row shows its person's whole day: other teams' jobs too, read-only
+  // (Sam, 4 Dec 2026). Only on rows already on this board; never on the
+  // planned-work row or the rail, which are this team's own.
+  for (const j of jobs) {
+    if (j.team === team || !j.assigneeId || !j.date || !inView.has(j.date) || !shown.has(j.assigneeId)) continue;
+    put(cellId(j.assigneeId, j.date), j);
   }
   return { rows, cells, unscheduled };
+}
+
+/** A job this board's team manages (others' show on their people's rows, read-only). */
+export function isOwn(j: Pick<BoardJob, "team">, team: Team): boolean {
+  return j.team === team;
 }
 
 /** Planned hours in a cell, cancelled jobs aside. */

@@ -20,6 +20,8 @@ export interface JobPanelProps {
   templates?: JobTemplateOption[];
   /** Nothing can be changed (the admins' all-teams view, or not your job). */
   readOnly: boolean;
+  /** Why it is read-only, when there is a reason worth saying (another team's job). */
+  lockedReason?: string;
   canEditRow: (rowId: string) => boolean;
   canDelete: boolean;
   extras?: ReactNode;
@@ -166,7 +168,7 @@ export function JobPanel(p: JobPanelProps) {
         </header>
 
         <div className="tb-panel-body">
-          {locked && <p className="tb-panel-note">You can look at this job but not change it.</p>}
+          {locked && <p className="tb-panel-note">{p.lockedReason ?? "You can look at this job but not change it."}</p>}
 
           <label className="tb-field">
             <span>Job</span>

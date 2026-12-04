@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PLANNED_ROW, buildBoard, cellHours, cellId, dropPatch, isOverdue } from "./layout";
+import { PLANNED_ROW, buildBoard, cellHours, cellId, dropPatch, isOverdue, isOwn } from "./layout";
 import { addDays, today, visibleDays } from "./dates";
 import { memoryJobStore } from "./store";
-import { administration, syncPeople } from "./server/administration";
+import { administration, syncPeople, toAdminNew, toAdminPatch, toBoardJob } from "./server/administration";
 import type { BoardJob, BoardPerson } from "./types";
 
 const days = visibleDays("2026-12-07", "week");
@@ -20,13 +20,38 @@ test("dates: a rolling week, month steps, UK today", () => {
   assert.equal(today(new Date("2026-06-30T23:30:00Z")), "2026-07-01"); // BST
 });
 
-test("a job carries its team: another team's jobs never show, whoever holds them", () => {
+test("a row shows its person's whole day; other teams' jobs only there", () => {
   const people = [person("ann", ["Grounds"]), person("bob", ["Trials"])];
   const b = buildBoard("Grounds", people, [
     job("g1", { assigneeId: "ann" }),
-    job("t1", { team: "Trials", assigneeId: "ann" }),
+    job("t1", { team: "Trials", assigneeId: "ann" }),         // Ann's Trials job: on her row
+    job("t2", { team: "Trials", assigneeId: "bob" }),         // Bob is not on this board
+    job("t3", { team: "Trials", assigneeId: null }),          // Trials' planned work
+    job("t4", { team: "Trials", assigneeId: "ann", date: null }), // undated: not on the rail
   ], days);
-  assert.deepEqual([...b.cells.values()].flat().map((j) => j.id), ["g1"]);
+  assert.deepEqual(b.cells.get(cellId("ann", "2026-12-07"))!.map((j) => j.id), ["g1", "t1"]);
+  assert.deepEqual([...b.cells.values()].flat().map((j) => j.id).sort(), ["g1", "t1"]);
+  assert.deepEqual(b.unscheduled, []);
+  assert.equal(isOwn(job("t1", { team: "Trials" }), "Grounds"), false);
+  assert.equal(b.rows.some((r) => r.id === "bob"), false);
+});
+
+test("Administration's jobs to the board and back", () => {
+  const a = {
+    id: "j1", team: "Grounds" as const, templateId: "t1", name: "Mowing", category: "Turf", assignee: { id: "ann", name: "Ann" },
+    date: "2026-12-07", status: "Scheduled" as const, notes: "25mm", hours: 2, venue: "", plots: [{ id: "p1", name: "Pitch 3" }],
+    records: [{ app: "Trials", kind: "trial", id: "tr1", label: "J123 · Seed trial" }], completedViaRescue: false, createdAt: "", updatedAt: "",
+  };
+  const b = toBoardJob(a);
+  assert.equal(b.assigneeId, "ann");
+  assert.equal(b.label, "Mowing");
+  assert.deepEqual(b.meta?.trialNames, ["J123 · Seed trial"]);
+  assert.equal(b.meta?.plotCount, 1);
+  assert.deepEqual(toAdminPatch({ assigneeId: null, date: "2026-12-08" }), { assigneeId: null, date: "2026-12-08" });
+  assert.deepEqual(toAdminPatch({ label: "Fix gate" }), { name: "Fix gate" });
+  assert.deepEqual(toAdminNew("Grounds", { label: "Fix gate", date: "2026-12-07" }), { team: "Grounds", name: "Fix gate", date: "2026-12-07" });
+  // From a standard job: the name stays empty so the standard job names it.
+  assert.equal(toAdminNew("Grounds", { label: "Mowing", templateId: "t1" }).name, "");
 });
 
 test("rows: planned work first, members by sort order, then guests", () => {

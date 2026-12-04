@@ -1,4 +1,4 @@
-import type { BoardPerson, Team } from "../types";
+import type { BoardJob, BoardPerson, JobPatch, JobStatus, JobTemplateOption, NewJob, Team } from "../types";
 
 /**
  * Server-side client for Administration, the master of the Research staff
@@ -15,14 +15,79 @@ export interface AdministrationOptions {
    *  a redirect drops the Authorization header. */
   baseUrl: string;
   apiKey: string;
+  /** Vercel "Protection Bypass for Automation" secret, when Administration is a
+   *  protected preview (the branch build). Sent as x-vercel-protection-bypass. */
+  bypassToken?: string;
   fetch?: typeof fetch;
+}
+
+/** A job as Administration gives it (GET /api/v1/jobs). */
+export interface AdminJob {
+  id: string;
+  team: Team;
+  templateId: string | null;
+  /** What the card says: the job's own name, else its standard job's. */
+  name: string;
+  category: string | null;
+  assignee: { id: string; name: string } | null;
+  date: string | null;
+  status: JobStatus;
+  notes: string;
+  hours: number | null;
+  venue: string;
+  plots: { id: string; name: string }[];
+  records: { app: string; kind: string; id: string; label: string }[];
+  completedViaRescue: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Administration's job as the board draws it. */
+export function toBoardJob(j: AdminJob): BoardJob {
+  return {
+    id: j.id,
+    team: j.team,
+    assigneeId: j.assignee?.id ?? null,
+    date: j.date,
+    status: j.status,
+    label: j.name,
+    templateId: j.templateId,
+    notes: j.notes,
+    hours: j.hours,
+    meta: {
+      category: j.category,
+      venue: j.venue || null,
+      plotCount: j.plots.length,
+      plots: j.plots,
+      trialNames: j.records.filter((r) => r.kind === "trial").map((r) => r.label),
+      records: j.records,
+    },
+  };
+}
+
+/** The board's change as Administration's PATCH body: only what was sent. */
+export function toAdminPatch(p: JobPatch): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (p.assigneeId !== undefined) out.assigneeId = p.assigneeId;
+  if (p.date !== undefined) out.date = p.date;
+  if (p.status !== undefined) out.status = p.status;
+  if (p.hours !== undefined) out.hours = p.hours;
+  if (p.notes !== undefined) out.notes = p.notes;
+  if (p.templateId !== undefined) out.templateId = p.templateId;
+  if (p.label !== undefined) out.name = p.label;
+  return out;
+}
+
+/** A job added on the board, as Administration's POST body. */
+export function toAdminNew(team: Team, j: Omit<NewJob, "team">): Record<string, unknown> {
+  return { ...toAdminPatch(j), team, name: j.templateId ? "" : j.label };
 }
 
 /** One entry of GET /api/v1/changes. */
 export interface Change {
   seq: string;
   at: string;
-  entity: "person" | "site" | "plot" | "role";
+  entity: "person" | "site" | "plot" | "role" | "job";
   id: string;
   op: "upsert" | "delete";
   via: string | null;
@@ -62,6 +127,7 @@ export function administration(opts: AdministrationOptions) {
         accept: "application/json",
         ...(rest.body ? { "content-type": "application/json" } : {}),
         ...(actor ? { "x-stri-actor": actor } : {}),
+        ...(opts.bypassToken ? { "x-vercel-protection-bypass": opts.bypassToken } : {}),
         ...(rest.headers ?? {}),
       },
       cache: "no-store",
@@ -73,6 +139,7 @@ export function administration(opts: AdministrationOptions) {
       const body = await res.text().catch(() => "");
       throw new AdministrationError(res.status, body, `Administration ${init.method ?? "GET"} ${path} failed (${res.status})`);
     }
+    if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
 
@@ -109,6 +176,39 @@ export function administration(opts: AdministrationOptions) {
         `/teams/${encodeURIComponent(team)}/members`,
         { method: whole ? "PUT" : "POST", body: JSON.stringify({ members }) },
       );
+    },
+
+    /**
+     * A team's board for a window: its own jobs dated in it or undated, and
+     * every other job in it assigned to one of its people (each row shows its
+     * person's whole day). As the board draws them.
+     */
+    async boardJobs(team: Team, from: string, to: string): Promise<BoardJob[]> {
+      const qs = new URLSearchParams({ team, from, to });
+      return (await call<{ items: AdminJob[] }>(`/jobs?${qs}`)).items.map(toBoardJob);
+    },
+
+    /** The standard jobs a team uses (Task Management). */
+    async templates(team: Team): Promise<JobTemplateOption[]> {
+      const { items } = await call<{ items: { id: string; name: string; category: string | null; estimatedHours: number | null }[] }>(
+        `/job-templates?team=${encodeURIComponent(team)}`,
+      );
+      return items.map((t) => ({ id: t.id, name: t.name, category: t.category, hours: t.estimatedHours }));
+    },
+
+    /** Add a job, as the signed-in person (`actor`: their Suite session token). */
+    async createJob(actor: string, team: Team, job: Omit<NewJob, "team">): Promise<BoardJob> {
+      return toBoardJob(await call<AdminJob>("/jobs", { method: "POST", body: JSON.stringify(toAdminNew(team, job)), actor }));
+    },
+
+    /** Move or change a job, as the signed-in person. */
+    async updateJob(actor: string, id: string, patch: JobPatch): Promise<BoardJob> {
+      return toBoardJob(await call<AdminJob>(`/jobs/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(toAdminPatch(patch)), actor }));
+    },
+
+    /** Delete a job, as the signed-in person. */
+    async deleteJob(actor: string, id: string): Promise<void> {
+      await call<void>(`/jobs/${encodeURIComponent(id)}`, { method: "DELETE", actor });
     },
 
     /** Add someone to this tool's team who may never sign in. `actor` is the
