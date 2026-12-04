@@ -1,13 +1,14 @@
-import type { BoardJob, BoardPerson, JobPatch, JobStatus, JobTemplateOption, NewJob, Team } from "../types";
+import type { AwayDay, AwayState, BoardJob, BoardPerson, JobPatch, JobStatus, JobTemplateOption, MarkAway, NewJob, Team } from "../types";
 
 /**
  * Server-side client for Administration, the master of the Research staff
  * directory and the teams. Holds an API key, so never import this into a
  * client component (the `./server` entry exists to keep it out of bundles).
  *
- * Key scopes a team tool needs: `staff:read` (people and the change feed) and
- * `teams:write` (reporting its user list). `staff:write` only if the tool adds
- * people who never sign in.
+ * Key scopes a team tool needs: `staff:read` (people and the change feed),
+ * `teams:write` (reporting its user list), `jobs:read` and `jobs:write` (its
+ * board), `absences:read` and `absences:write` (who is away, Mark away).
+ * `staff:write` only if the tool adds people who never sign in.
  */
 
 export interface AdministrationOptions {
@@ -81,6 +82,19 @@ export function toAdminPatch(p: JobPatch): Record<string, unknown> {
 /** A job added on the board, as Administration's POST body. */
 export function toAdminNew(team: Team, j: Omit<NewJob, "team">): Record<string, unknown> {
   return { ...toAdminPatch(j), team, name: j.templateId ? "" : j.label };
+}
+
+/** Mark away as Administration's POST /absences body. */
+export function toAdminAway(m: MarkAway): Record<string, unknown> {
+  return {
+    staffIds: m.personIds,
+    startDate: m.startDate,
+    endDate: m.endDate,
+    category: m.reason,
+    notes: m.notes ?? "",
+    includeWeekends: m.includeWeekends === true,
+    ...(m.reason === "toil" && m.toilHours !== undefined ? { toilHours: m.toilHours } : {}),
+  };
 }
 
 /** One entry of GET /api/v1/changes. */
@@ -209,6 +223,34 @@ export function administration(opts: AdministrationOptions) {
     /** Delete a job, as the signed-in person. */
     async deleteJob(actor: string, id: string): Promise<void> {
       await call<void>(`/jobs/${encodeURIComponent(id)}`, { method: "DELETE", actor });
+    },
+
+    /** Who is away on each day of [from, to]: a state, never the reason. */
+    async away(from: string, to: string): Promise<AwayDay[]> {
+      const { items } = await call<{ items: { staffId: string; date: string; state: AwayState }[] }>(
+        `/absences?${new URLSearchParams({ from, to })}`,
+      );
+      return items.map((i) => ({ personId: i.staffId, date: i.date, state: i.state }));
+    },
+
+    /** Mark people away, as the signed-in person: themselves, or the people of
+     *  a team they administer. Returns the person-days marked. */
+    async markAway(actor: string, input: MarkAway): Promise<number> {
+      return (await call<{ marked: number }>("/absences", { method: "POST", body: JSON.stringify(toAdminAway(input)), actor })).marked;
+    },
+
+    /** Clear one person's day, as the signed-in person. */
+    async clearAway(actor: string, personId: string, date: string): Promise<void> {
+      await call<void>(`/absences?${new URLSearchParams({ staffId: personId, date })}`, { method: "DELETE", actor });
+    },
+
+    /** TOIL balances (hours) of the people the signed-in person may see. */
+    async toilBalances(actor: string): Promise<Record<string, number>> {
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
+      const { balances } = await call<{ balances: { staffId: string; balance: number }[] }>(
+        `/hours?${new URLSearchParams({ from: day, to: day })}`, { actor },
+      );
+      return Object.fromEntries(balances.map((b) => [b.staffId, b.balance]));
     },
 
     /** Add someone to this tool's team who may never sign in. `actor` is the

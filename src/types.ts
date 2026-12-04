@@ -77,8 +77,48 @@ export interface JobTemplateOption {
   hours?: number | null;
 }
 
-/** Who is away (from Administration once absences move there). Neutral only:
- *  the reason never reaches a board. */
+/** Who is away, from Research Administration. Neutral only: the reason never
+ *  comes back to a board, only away, working from home or off-site. */
 export type AwayState = "away" | "remote" | "offsite";
 /** Keyed `${personId}::${yyyy-mm-dd}`. */
 export type AwayMap = Map<string, AwayState>;
+
+/** One person-day away, as a board is told it. */
+export interface AwayDay {
+  personId: string;
+  date: string;
+  state: AwayState;
+}
+
+/** Why someone is away, chosen when marking them (as the Planner's Mark away).
+ *  Kept in Administration, and seen only on its Absence tab and by the person. */
+export const AWAY_REASONS = [
+  "annual_leave", "bank_holiday", "toil", "sick", "personal", "wfh", "offsite", "non_working_day", "other",
+] as const;
+export type AwayReason = (typeof AWAY_REASONS)[number];
+
+export const AWAY_REASON_LABELS: Record<AwayReason, string> = {
+  annual_leave: "Annual leave",
+  bank_holiday: "Bank holiday",
+  toil: "Time off in lieu",
+  sick: "Sick",
+  personal: "Personal reasons",
+  wfh: "Working from home",
+  offsite: "Off-site / visit",
+  non_working_day: "Non-working day (part-time)",
+  other: "Other",
+};
+
+/** Mark one or more people away for a run of days. */
+export interface MarkAway {
+  personIds: string[];
+  startDate: string;
+  endDate: string;
+  reason: AwayReason;
+  /** Private: seen only where the reason is. */
+  notes?: string;
+  /** Weekends are skipped unless asked for. */
+  includeWeekends?: boolean;
+  /** Time off in lieu only: hours drawn off the balance, spread over the days. */
+  toilHours?: number;
+}

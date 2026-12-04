@@ -16,6 +16,24 @@ All Research work is kept in Research Administration (Sam, 4 Dec 2026). A row sh
 
 On the server, `administration(...)` reads a board (`boardJobs`), the team's standard jobs (`templates`), and adds, changes and deletes jobs as the signed-in person (`createJob`, `updateJob`, `deleteJob`; `actor` is their Suite session token). Administration decides who may change what.
 
+## Who is away, and Mark away (v0.4.0)
+
+Absences are kept in Research Administration for every team (Sam, 4 Dec 2026), as the Planner kept them. A board shows a neutral **Away**, **WFH** or **Off-site** on a person's day, never the reason.
+
+- Pass `awaySource` (for example `httpAwaySource("/api/board/away")`). The board loads who is away for the days in view.
+- With `mark` and `clear`, a right-click on a person's day offers **Mark away…** and **Clear away**, and the toolbar has a **Mark away** button.
+- The dialog is the Planner's: who (or the whole team, for a bank holiday), from and to, weekends skipped unless ticked, the reason, TOIL hours against the person's balance, and a private note.
+- `canMarkAway(rowId)` says whose days the signed-in person may mark. It defaults to `canEditRow`, and to nobody on a read-only board. Administration decides in the end: themselves, or the people of a team they administer.
+
+`httpAwaySource(base)` expects these routes, which pass the change to Administration as the signed-in person:
+
+- `GET {base}?from=&to=` returning `{ items: [{ personId, date, state }] }`
+- `POST {base}` (a `MarkAway`) returning `{ marked }`
+- `DELETE {base}?personId=&date=`
+- `GET {base}/balances` returning `{ balances: { [personId]: hours } }`
+
+On the server: `admin.away(from, to)`, `admin.markAway(actor, input)`, `admin.clearAway(actor, personId, date)` and `admin.toilBalances(actor)`. The key needs `absences:read` and `absences:write`. A refusal from Administration comes back in its own words; show `{ error }`.
+
 ## The one rule: a job carries its team
 
 The Planner decided a job's team in three different ways: from the assignee's row, from `scheduled_jobs.team`, or from `people.team`. The board uses one: **a job is on a board when `job.team` is that board's team**. Who holds the job doesn't change this. Someone from another team who holds one of this team's jobs appears as a **guest** row. Dragging a job changes its person and its day, never its team.

@@ -172,3 +172,34 @@
 .tb-card[data-foreign] { background: transparent; border-style: dashed; color: var(--tb-muted); cursor: pointer; }
 .tb-card[data-foreign][data-status="Completed"] { background: transparent; border-color: var(--tb-good); color: var(--tb-good); }
 .tb-card-team { float: right; margin-left: 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; opacity: .8; }
+
+/* Mark away (v0.4.0): the Planner's dialog, centred rather than a drawer. */
+.tb-dialog-backdrop { justify-content: center; align-items: center; padding: 16px; }
+.tb-dialog { height: auto; max-height: calc(100dvh - 32px); width: min(30rem, 100%); border-radius: var(--tb-radius); }
+.tb-dialog .tb-panel-body { gap: 10px; }
+.tb-field-row-even { grid-template-columns: 1fr 1fr; }
+.tb-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.tb-check input { width: 16px; height: 16px; accent-color: var(--tb-accent); margin: 0; }
+.tb-quiet { color: var(--tb-muted); font-size: 12px; margin: 0; }
+.tb-warn { margin: 0; padding: 6px 10px; border-radius: var(--tb-radius); background: var(--stri-warn-tint, #fdf3dc); color: var(--stri-warn, #7a4b00); font-size: 12px; }
+.tb-toil { display: grid; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--tb-border); border-radius: var(--tb-radius); background: var(--tb-soft); }
+.tb-toil legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--tb-muted); }
+.tb-toil-balance { margin: 0; display: flex; justify-content: space-between; }
+.tb-toil-take { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tb-toil-take b { min-width: 3.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+.tb-panel .tb-toil-take button { padding: 2px 8px; }
+.tb-panel .tb-toil-take button[aria-pressed="true"] { background: var(--tb-accent); border-color: var(--tb-accent); color: var(--stri-on-accent, #fff); }
+
+/* The right-click menu on a person's day. */
+.tb-menu-backdrop { position: fixed; inset: 0; z-index: 1000; }
+.tb-menu {
+  position: fixed; min-width: 12rem; padding: 4px; display: flex; flex-direction: column;
+  background: var(--stri-bg, #fff); border: 1px solid var(--stri-border, #d9dde3); border-radius: var(--stri-radius, 6px);
+  box-shadow: var(--stri-shadow-lg, 0 4px 12px rgba(0,0,0,.2));
+  font-family: var(--stri-font, Montserrat, system-ui, sans-serif); font-size: 13px; color: var(--stri-fg, #1d2430);
+}
+.tb-menu-head { padding: 4px 8px 6px; font-size: 11px; font-weight: 600; color: var(--stri-fg-muted, #5b6573); border-bottom: 1px solid var(--stri-border, #d9dde3); margin-bottom: 4px; }
+.tb-menu button { font: inherit; text-align: left; padding: 6px 8px; border: 0; border-radius: 4px; background: none; color: inherit; cursor: pointer; }
+.tb-menu button:hover:not(:disabled), .tb-menu button:focus-visible { background: var(--stri-muted, #f4f6f8); outline: none; }
+.tb-menu button:disabled { opacity: .45; cursor: default; }
+.tb-cell[data-away] .tb-away { color: var(--stri-fg, #1d2430); }

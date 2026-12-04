@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
   DndContext, PointerSensor, KeyboardSensor, useDraggable, useDroppable, useSensor, useSensors,
   type DragEndEvent,
@@ -9,18 +9,26 @@ import { dayLabel, isWeekend, today, type ViewMode } from "../dates";
 import {
   PLANNED_ROW, STANDARD_DAY_HOURS, buildBoard, cellHours, cellId, dropPatch, isOverdue, isOwn, type BoardRow,
 } from "../layout";
-import type { JobStore } from "../store";
-import type { AwayMap, AwayState, BoardJob, BoardPerson, JobPatch, JobTemplateOption, NewJob, Team } from "../types";
+import type { AwaySource, JobStore } from "../store";
+import type { AwayMap, AwayState, BoardJob, BoardPerson, JobPatch, JobTemplateOption, MarkAway, NewJob, Team } from "../types";
 import { useBoard } from "./use-board";
 import { JobPanel, type PanelTarget } from "./JobPanel";
+import { AwayDialog } from "./AwayDialog";
 
 export interface TeamBoardProps {
   team: Team;
   /** From Administration (people() or the tool's synced copy). */
   people: BoardPerson[];
   store: JobStore;
-  /** Who is away, keyed `${personId}::${day}`. */
+  /** Who is away, keyed `${personId}::${day}`: a fixed map. Prefer `awaySource`. */
   away?: AwayMap;
+  /** Who is away, from Research Administration, loaded for the days in view.
+   *  With `mark` and `clear`, the board offers Mark away and Clear away. */
+  awaySource?: AwaySource;
+  /** Whether the signed-in person may mark this row's person away (themselves;
+   *  a Team Admin their team). Defaults to `canEditRow`, and to nobody on a
+   *  read-only board. Administration decides in the end. */
+  canMarkAway?: (rowId: string) => boolean;
   /** Administration's all-teams view: nothing can be moved or added. */
   readOnly?: boolean;
   /** Whether the signed-in person may change this row (a User only their
@@ -45,11 +53,57 @@ export interface TeamBoardProps {
 const AWAY_LABEL: Record<AwayState, string> = { away: "Away", remote: "WFH", offsite: "Off-site" };
 
 export function TeamBoard(props: TeamBoardProps) {
-  const { team, people, store, away, readOnly = false, canEditRow = () => true, templates, jobExtras, crowdedAt = 4, actions } = props;
+  const { team, people, store, awaySource, readOnly = false, canEditRow = () => true, templates, jobExtras, crowdedAt = 4, actions } = props;
   const board = useBoard(team, store, { mode: props.mode });
   const layout = useMemo(() => buildBoard(team, people, board.jobs, board.days), [team, people, board.jobs, board.days]);
   const [panel, setPanel] = useState<PanelTarget | null>(null);
   const now = today();
+
+  // ── Who is away ────────────────────────────────────────────────────────
+  const from = board.days[0];
+  const to = board.days[board.days.length - 1];
+  const [loadedAway, setLoadedAway] = useState<AwayMap>(new Map());
+  const [awayError, setAwayError] = useState<string | null>(null);
+  const [awayReload, setAwayReload] = useState(0);
+  const reloadAway = useCallback(() => setAwayReload((n) => n + 1), []);
+  useEffect(() => {
+    if (!awaySource) return;
+    let gone = false;
+    awaySource.list(from, to)
+      .then((days) => { if (!gone) setLoadedAway(new Map(days.map((d) => [cellId(d.personId, d.date), d.state]))); })
+      .catch((e: unknown) => { if (!gone) setAwayError(e instanceof Error ? e.message : String(e)); });
+    return () => { gone = true; };
+  }, [awaySource, from, to, awayReload]);
+  const away = awaySource ? loadedAway : props.away;
+
+  const canMarkAway = props.canMarkAway ?? ((rowId: string) => !readOnly && canEditRow(rowId));
+  const marking = !!awaySource?.mark;
+  /** The people the signed-in person may mark away. */
+  const markable = layout.rows.filter((r) => !r.planned && canMarkAway(r.id));
+  const [menu, setMenu] = useState<{ x: number; y: number; rowId: string; name: string; day: string } | null>(null);
+  const [awayFor, setAwayFor] = useState<{ personId: string; date: string } | null>(null);
+
+  function openMenu(e: ReactMouseEvent, row: BoardRow, day: string) {
+    if (row.planned || !awaySource || !canMarkAway(row.id) || !(awaySource.mark || awaySource.clear)) return;
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, rowId: row.id, name: row.name, day });
+  }
+  async function markAway(input: MarkAway): Promise<boolean> {
+    if (!awaySource?.mark) return false;
+    await awaySource.mark(input); // a refusal is shown in the dialog
+    setAwayError(null);
+    reloadAway();
+    return true;
+  }
+  async function clearAway(personId: string, date: string) {
+    try {
+      await awaySource?.clear?.(personId, date);
+      setAwayError(null);
+      reloadAway();
+    } catch (e) {
+      setAwayError(e instanceof Error ? e.message : String(e));
+    }
+  }
 
   const openJob = props.onJobClick ?? ((job: BoardJob) => setPanel({ kind: "edit", job }));
   const startNew = (rowId: string | null, day: string | null) => {
@@ -104,10 +158,14 @@ export function TeamBoard(props: TeamBoardProps) {
         {canAdd && (
           <button type="button" className="tb-primary" onClick={() => startNew(newRow, now)}>New job</button>
         )}
+        {marking && markable.length > 0 && (
+          <button type="button" onClick={() => setAwayFor({ personId: markable[0].id, date: now })}>Mark away</button>
+        )}
         <span className="tb-spacer" />
         {actions}
       </div>
       {board.error && <div className="tb-error" role="alert">{board.error}</div>}
+      {awayError && <div className="tb-error" role="alert">{awayError}</div>}
 
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
         <div className="tb-scroll">
@@ -139,6 +197,7 @@ export function TeamBoard(props: TeamBoardProps) {
                       team={team}
                       onStartAdd={() => startNew(row.planned ? null : row.id, d)}
                       onJobClick={openJob}
+                      onContextMenu={(e) => openMenu(e, row, d)}
                     />
                   );
                 })}
@@ -158,6 +217,38 @@ export function TeamBoard(props: TeamBoardProps) {
           </div>
         )}
       </DndContext>
+
+      {menu && (
+        <div className="tb-menu-backdrop" onMouseDown={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }}>
+          <div className="tb-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.key === "Escape" && setMenu(null)}>
+            <div className="tb-menu-head">{menu.name}, {dayLabel(menu.day).weekday} {dayLabel(menu.day).day} {dayLabel(menu.day).month}</div>
+            {awaySource?.mark && (
+              <button type="button" role="menuitem" autoFocus onClick={() => { setAwayFor({ personId: menu.rowId, date: menu.day }); setMenu(null); }}>
+                Mark away…
+              </button>
+            )}
+            {awaySource?.clear && (
+              <button type="button" role="menuitem" disabled={!away?.get(cellId(menu.rowId, menu.day))}
+                onClick={() => { void clearAway(menu.rowId, menu.day); setMenu(null); }}>
+                Clear away
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {awayFor && awaySource && (
+        <AwayDialog
+          people={markable.filter((r) => !r.guest || r.id === awayFor.personId).map((r) => ({ id: r.id, name: r.name, guest: r.guest }))}
+          personId={awayFor.personId}
+          date={awayFor.date}
+          allowWholeTeam={layout.rows.filter((r) => !r.planned && !r.guest).every((r) => canMarkAway(r.id))}
+          source={awaySource}
+          onMark={markAway}
+          onClose={() => setAwayFor(null)}
+        />
+      )}
 
       {panel && (
         <JobPanel
@@ -205,6 +296,7 @@ interface CellProps {
   team: Team;
   onStartAdd(): void;
   onJobClick?: (job: BoardJob) => void;
+  onContextMenu?: (e: ReactMouseEvent) => void;
 }
 
 function Cell(p: CellProps) {
@@ -220,6 +312,7 @@ function Cell(p: CellProps) {
       data-crowded={p.crowded || undefined}
       data-locked={!p.editable || undefined}
       onDoubleClick={() => p.editable && p.onStartAdd()}
+      onContextMenu={p.onContextMenu}
       title={p.editable ? "Double-click to add a job" : "You can't change this row"}
     >
       {p.away && <span className="tb-away">{AWAY_LABEL[p.away]}</span>}
