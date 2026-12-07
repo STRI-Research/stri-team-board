@@ -87,6 +87,28 @@ await admin.reportMembers("Grounds", usersOfThisTool, true);      // the tool's 
   - `staff:write` only to add people who never sign in.
 - **Don't point `baseUrl` at a host that redirects.** A redirect drops the API key, so the client refuses to follow one.
 
+## Training (v0.5.0)
+
+Research Administration keeps the training record; every team's app shows the
+signed-in person their own. `TrainingPage` draws it: what to read in their own
+time, what is coming up, what they have done; opening a session shows its
+outline, training record and resources, with **I have read this**.
+
+```tsx
+// Server: the person's training, as them (their Suite session is the actor).
+const mine = await admin.myTraining(actor);
+const session = await admin.trainingSession(actor, id);
+await admin.selfComplete(actor, id, readSeconds);
+
+// A route behind this app's sign-in that sends a training file on
+// (Administration's store is private; never link to it directly):
+//   GET /training/files?p=…  →  return (await admin.trainingFile(p)) ?? new Response(null, { status: 404 });
+
+<TrainingPage mine={mine} loadSession={open} markRead={read} fileHref={(p) => `/training/files?p=${encodeURIComponent(p)}`} onChanged={router.refresh} />
+```
+
+The key needs `training:read` and `training:write`.
+
 ## Lifted so far (v0.2.0)
 
 | From the Planner | Here |

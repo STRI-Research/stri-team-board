@@ -1,4 +1,5 @@
 import type { AwayDay, AwayState, BoardJob, BoardPerson, JobPatch, JobStatus, JobTemplateOption, MarkAway, NewJob, Team } from "../types";
+import type { MyTraining, TrainingSession } from "../training";
 
 /**
  * Server-side client for Administration, the master of the Research staff
@@ -7,7 +8,8 @@ import type { AwayDay, AwayState, BoardJob, BoardPerson, JobPatch, JobStatus, Jo
  *
  * Key scopes a team tool needs: `staff:read` (people and the change feed),
  * `teams:write` (reporting its user list), `jobs:read` and `jobs:write` (its
- * board), `absences:read` and `absences:write` (who is away, Mark away).
+ * board), `absences:read` and `absences:write` (who is away, Mark away), `training:read`
+ * and `training:write` (the person's own training, and marking self-study).
  * `staff:write` only if the tool adds people who never sign in.
  */
 
@@ -251,6 +253,44 @@ export function administration(opts: AdministrationOptions) {
         `/hours?${new URLSearchParams({ from: day, to: day })}`, { actor },
       );
       return Object.fromEntries(balances.map((b) => [b.staffId, b.balance]));
+    },
+
+    /** The signed-in person's training (`actor`: their Suite session token). */
+    myTraining(actor: string): Promise<MyTraining> {
+      return call<MyTraining>("/training/mine", { actor });
+    },
+
+    /** One session as the person sees it: the record, the outline, the resources. Null when gone. */
+    async trainingSession(actor: string, id: string): Promise<TrainingSession | null> {
+      try {
+        return await call<TrainingSession>(`/training/${encodeURIComponent(id)}`, { actor });
+      } catch (e) {
+        if (e instanceof AdministrationError && e.status === 404) return null;
+        throw e;
+      }
+    },
+
+    /** The person has read this session's outline; `readSeconds` adds to their reading time. */
+    selfComplete(actor: string, id: string, readSeconds = 0): Promise<{ readSeconds: number }> {
+      return call(`/training/${encodeURIComponent(id)}/self-complete`, { method: "POST", body: JSON.stringify({ readSeconds }), actor });
+    },
+
+    /**
+     * A training file from Administration's private store, as a Response to
+     * send on from a route behind this app's sign-in (never a public path).
+     * Null when there is no such file.
+     */
+    async trainingFile(path: string): Promise<Response | null> {
+      const res = await f(`${base}/api/v1/training/files/${path.split("/").map(encodeURIComponent).join("/")}`, {
+        redirect: "manual",
+        headers: { authorization: `Bearer ${opts.apiKey}`, ...(opts.bypassToken ? { "x-vercel-protection-bypass": opts.bypassToken } : {}) },
+        cache: "no-store",
+      });
+      if (res.status === 404) return null;
+      if (!res.ok || !res.body) throw new AdministrationError(res.status, "", `Administration GET /training/files failed (${res.status})`);
+      const headers = new Headers({ "x-content-type-options": "nosniff", "content-disposition": "inline", "cache-control": "private, max-age=300" });
+      for (const h of ["content-type", "content-length"]) { const v = res.headers.get(h); if (v) headers.set(h, v); }
+      return new Response(res.body, { headers });
     },
 
     /** Add someone to this tool's team who may never sign in. `actor` is the
