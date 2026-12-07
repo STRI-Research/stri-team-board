@@ -1,5 +1,6 @@
 import type { AwayDay, AwayState, BoardJob, BoardPerson, JobPatch, JobStatus, JobTemplateOption, MarkAway, NewJob, Team } from "../types";
 import type { MyTraining, TrainingSession } from "../training";
+import type { NewsDay, NewsKind, NewsNote, TickerItem } from "../news";
 
 /**
  * Server-side client for Administration, the master of the Research staff
@@ -288,6 +289,57 @@ export function administration(opts: AdministrationOptions) {
       });
       if (res.status === 404) return null;
       if (!res.ok || !res.body) throw new AdministrationError(res.status, "", `Administration GET /training/files failed (${res.status})`);
+      const headers = new Headers({ "x-content-type-options": "nosniff", "content-disposition": "inline", "cache-control": "private, max-age=300" });
+      for (const h of ["content-type", "content-length"]) { const v = res.headers.get(h); if (v) headers.set(h, v); }
+      return new Response(res.body, { headers });
+    },
+
+    /** The day's ticker (default today, London). With `actor`, `you` is the person's own thumbs. */
+    async newsTicker(actor?: string | null, date?: string): Promise<TickerItem[]> {
+      const { items } = await call<{ items: TickerItem[] }>(`/news/ticker${date ? `?date=${date}` : ""}`, { actor: actor ?? undefined });
+      return items;
+    },
+
+    /** One day's notes with their reactions, as the person sees them. */
+    newsDay(actor: string, date?: string): Promise<NewsDay> {
+      return call<NewsDay>(`/news/notes${date ? `?date=${date}` : ""}`, { actor });
+    },
+
+    /** The person posts a note for a day (default today). */
+    postNews(actor: string, input: { body: string; kind?: NewsKind; date?: string }): Promise<{ id: string }> {
+      return call(`/news/notes`, { method: "POST", body: JSON.stringify(input), actor });
+    },
+
+    /** The person deletes a note they wrote. */
+    deleteNews(actor: string, id: string): Promise<void> {
+      return call(`/news/notes/${encodeURIComponent(id)}`, { method: "DELETE", actor });
+    },
+
+    /** The person's emoji on a note, on or off; returns the note. */
+    reactNews(actor: string, id: string, emoji: string): Promise<NewsNote> {
+      return call(`/news/notes/${encodeURIComponent(id)}/reactions`, { method: "POST", body: JSON.stringify({ emoji }), actor });
+    },
+
+    /** The person's thumbs on a note from the ticker: up, down or neither. */
+    voteNews(actor: string, id: string, vote: "up" | "down" | null): Promise<void> {
+      return call(`/news/notes/${encodeURIComponent(id)}/vote`, { method: "PUT", body: JSON.stringify({ vote }), actor });
+    },
+
+    /** One to three notes from a dictation, drafted by Administration's AI. Posts nothing. */
+    async suggestNews(actor: string, transcript: string): Promise<string[]> {
+      const { notes } = await call<{ notes: string[] }>(`/news/suggest`, { method: "POST", body: JSON.stringify({ transcript }), actor });
+      return notes;
+    },
+
+    /** A standing announcement's image, as a Response to send on from a route behind this app's sign-in. Null when there is none. */
+    async newsFile(path: string): Promise<Response | null> {
+      const res = await f(`${base}/api/v1/news/files/${path.split("/").map(encodeURIComponent).join("/")}`, {
+        redirect: "manual",
+        headers: { authorization: `Bearer ${opts.apiKey}`, ...(opts.bypassToken ? { "x-vercel-protection-bypass": opts.bypassToken } : {}) },
+        cache: "no-store",
+      });
+      if (res.status === 404) return null;
+      if (!res.ok || !res.body) throw new AdministrationError(res.status, "", `Administration GET /news/files failed (${res.status})`);
       const headers = new Headers({ "x-content-type-options": "nosniff", "content-disposition": "inline", "cache-control": "private, max-age=300" });
       for (const h of ["content-type", "content-length"]) { const v = res.headers.get(h); if (v) headers.set(h, v); }
       return new Response(res.body, { headers });

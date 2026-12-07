@@ -14,6 +14,8 @@ export interface TrainingPageProps {
   fileHref: (path: string) => string;
   /** Called after something changed, so the app can reload `mine`. */
   onChanged?: () => void;
+  /** A session to open straight away: a ticker card that links to training opens it here. */
+  initialOpenId?: string | null;
 }
 
 const day = (iso: string) =>
@@ -40,8 +42,8 @@ function Markdown({ text }: { text: string }) {
  * what is coming up, and what they have done. Opening a session shows its
  * outline, record and resources, and lets them mark the outline as read.
  */
-export function TrainingPage({ mine, loadSession, markRead, fileHref, onChanged }: TrainingPageProps) {
-  const [openId, setOpenId] = useState<string | null>(null);
+export function TrainingPage({ mine, loadSession, markRead, fileHref, onChanged, initialOpenId }: TrainingPageProps) {
+  const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
   const [session, setSession] = useState<TrainingSession | null>(null);
   const [loading, setLoading] = useState(false);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);

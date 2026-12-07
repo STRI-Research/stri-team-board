@@ -1,6 +1,6 @@
 {
   "name": "@stri/team-board",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "The planning board every STRI Research team tool draws: one team's people down the side, days across the top, that team's jobs in the cells. Lifted from the Planner (STRIPlannerScoped, src/modules/planning).",
   "type": "module",
   "exports": {

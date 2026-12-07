@@ -109,6 +109,47 @@ await admin.selfComplete(actor, id, readSeconds);
 
 The key needs `training:read` and `training:write`.
 
+`initialOpenId` opens a session straight away: a ticker card that links to
+training points at `/training?open=<id>`.
+
+## News and H&S (v0.6.0)
+
+Research Administration keeps the news: the day's notes, people's reactions,
+and standing announcements on set days (an H&S reminder each Monday, a safety
+sign while a machine is in use). Every team's app shows the ticker under its
+board, and its people post a note for the day and react, as they could in the
+Planner.
+
+`NewsTicker` is the bar: H&S first in red, standing announcements and flashing
+cards ahead, then the day's news. It scrolls, pauses under the pointer or
+keyboard focus, stands still for anyone who asks their system for less motion,
+and folds away (remembered per app). Clicking a card opens its training session
+or link; the thumbs on a note are the person's own.
+
+`NewsPage` is the day's notes: step through the days, post a note (typed,
+dictated, or drafted by Administration's AI), react, delete your own.
+
+```tsx
+// Server, as the person:
+const items = await admin.newsTicker(actor);           // today, London
+const day = await admin.newsDay(actor, date);
+await admin.postNews(actor, { body, kind: "news" | "hs", date });
+await admin.deleteNews(actor, id);                      // their own only
+const note = await admin.reactNews(actor, id, "🎉");    // on or off
+await admin.voteNews(actor, id, "up" | "down" | null);
+const ideas = await admin.suggestNews(actor, transcript); // when day.ai
+
+// A route behind this app's sign-in that sends an announcement's image on:
+//   GET /news/files?p=…  →  return (await admin.newsFile(p)) ?? new Response(null, { status: 404 });
+
+<NewsTicker items={items} imageHref={(p) => `/news/files?p=${encodeURIComponent(p)}`}
+  trainingHref={(id) => `/training?open=${id}`} onVote={vote} />
+<NewsPage initial={day} loadDay={load} post={post} remove={remove} react={react} suggest={suggest} />
+```
+
+The key needs `news:read`, and `news:react` to post, vote and react. The
+ticker's weather cards belong to Research Grounds, which adds them itself.
+
 ## Lifted so far (v0.2.0)
 
 | From the Planner | Here |
