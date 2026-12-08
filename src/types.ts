@@ -64,6 +64,8 @@ export interface JobPatch {
   hours?: number | null;
   /** Marked complete after the fact, from the list of jobs left undone. */
   completedViaRescue?: boolean;
+  /** The tool's own fields (plots, trial links, venue...), passed to its routes as they are. */
+  extra?: Record<string, unknown>;
 }
 
 export interface NewJob extends JobPatch {
@@ -79,6 +81,8 @@ export interface JobTemplateOption {
   category?: string | null;
   /** Usual hours, filled in when picked. */
   hours?: number | null;
+  /** Where a job of this kind happens (its category's): on plots, at a typed venue, or neither. */
+  locationMode?: "plot" | "venue" | "none";
 }
 
 /** Who is away, from Research Administration. Neutral only: the reason never

@@ -73,7 +73,8 @@ export function toBoardJob(j: AdminJob): BoardJob {
 
 /** The board's change as Administration's PATCH body: only what was sent. */
 export function toAdminPatch(p: JobPatch): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+  // The tool's own fields first (plotIds, links, venue): Administration checks them.
+  const out: Record<string, unknown> = { ...(p.extra ?? {}) };
   if (p.assigneeId !== undefined) out.assigneeId = p.assigneeId;
   if (p.date !== undefined) out.date = p.date;
   if (p.status !== undefined) out.status = p.status;
@@ -87,7 +88,9 @@ export function toAdminPatch(p: JobPatch): Record<string, unknown> {
 
 /** A job added on the board, as Administration's POST body. */
 export function toAdminNew(team: Team, j: Omit<NewJob, "team">): Record<string, unknown> {
-  return { ...toAdminPatch(j), team, name: j.templateId ? "" : j.label };
+  // A job made from a standard job is named by it, unless the tool gives it its own name (extra.name).
+  const own = typeof j.extra?.name === "string" ? j.extra.name : undefined;
+  return { ...toAdminPatch(j), team, name: j.templateId ? own ?? "" : j.label };
 }
 
 /** Mark away as Administration's POST /absences body. */
@@ -242,10 +245,23 @@ export function administration(opts: AdministrationOptions) {
 
     /** The standard jobs a team uses (Task Management). */
     async templates(team: Team): Promise<JobTemplateOption[]> {
-      const { items } = await call<{ items: { id: string; name: string; category: string | null; estimatedHours: number | null }[] }>(
+      const { items } = await call<{ items: { id: string; name: string; category: string | null; estimatedHours: number | null; locationMode?: string | null }[] }>(
         `/job-templates?team=${encodeURIComponent(team)}`,
       );
-      return items.map((t) => ({ id: t.id, name: t.name, category: t.category, hours: t.estimatedHours }));
+      return items.map((t) => ({
+        id: t.id, name: t.name, category: t.category, hours: t.estimatedHours,
+        ...(t.locationMode === "plot" || t.locationMode === "venue" || t.locationMode === "none" ? { locationMode: t.locationMode } : {}),
+      }));
+    },
+
+    /** One job, as the board draws it; null when it's gone. */
+    async job(id: string): Promise<BoardJob | null> {
+      try {
+        return toBoardJob(await call<AdminJob>(`/jobs/${encodeURIComponent(id)}`));
+      } catch (e) {
+        if (e instanceof AdministrationError && e.status === 404) return null;
+        throw e;
+      }
     },
 
     /** Add a job, as the signed-in person (`actor`: their Suite session token). */
@@ -514,6 +530,11 @@ export function administration(opts: AdministrationOptions) {
     /** The day's overtime or banked TOIL, gone ("not extra after all"). */
     clearHours(actor: string, staffId: string, date: string): Promise<void> {
       return call(`/hours?${new URLSearchParams({ staffId, date })}`, { method: "DELETE", actor });
+    },
+
+    /** A job's notes rewritten as a diary entry by Administration's AI. Saves nothing. */
+    async polish(actor: string, text: string, context?: string): Promise<string> {
+      return (await call<{ text: string }>("/notes/polish", { method: "POST", body: JSON.stringify({ text, context }), actor })).text;
     },
 
     /** Add someone to this tool's team who may never sign in. `actor` is the

@@ -186,6 +186,12 @@ export function boardExtrasRoute(o: ExtrasRouteOptions): Record<"GET" | "POST" |
           await admin.recordHours(actor, uuid(String(b.staffId ?? ""), "staffId"), day(String(b.date ?? ""), "date"), kind, hours, typeof b.notes === "string" ? b.notes : "");
           return noContent();
         }
+        case "POST polish": {
+          const b = await body(req);
+          const text = typeof b.text === "string" ? b.text.trim() : "";
+          if (!text) throw new Bad("Nothing to polish");
+          return json({ text: await admin.polish(actor, text.slice(0, 8000), typeof b.context === "string" ? b.context.slice(0, 500) : undefined) });
+        }
         case "DELETE hours": await admin.clearHours(actor, uuid(sp.get("staffId") ?? "", "staffId"), day(sp.get("date"), "date")); return noContent();
       }
       return err(404, "Not found");

@@ -38,6 +38,14 @@ export function useBoard(team: Team, store: JobStore, opts: { mode?: ViewMode; s
   }, [store, team, from, to]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  // Changes made elsewhere (another app, the phone) show without a reload: on coming back to the
+  // window, and every two minutes while it is in view.
+  useEffect(() => {
+    const again = () => { if (document.visibilityState === "visible") void refresh(); };
+    const t = window.setInterval(again, 120_000);
+    window.addEventListener("focus", again);
+    return () => { window.clearInterval(t); window.removeEventListener("focus", again); };
+  }, [refresh]);
 
   const update = useCallback(async (id: string, patch: JobPatch): Promise<boolean> => {
     const was = jobsRef.current.find((j) => j.id === id);

@@ -482,3 +482,57 @@ a.tbn-face:hover .tbn-title { text-decoration: underline; }
 .tba-qr-time { margin: 0; font-weight: 600; }
 .tba-qr-time[data-low] { color: #b26b00; }
 .tba-qr-url { margin: 0; font-size: 11px; word-break: break-all; color: var(--tb-muted); }
+
+/* ── v0.8.0: the rest of the old board ─────────────────────────────────── */
+/* Job panel: time slider, notes tools, polish review. */
+.tb-time span b { margin-left: 4px; }
+.tb-time span .tbp-link { margin-left: 8px; font-weight: 400; }
+.tb-time-track { position: relative; padding-bottom: 14px; }
+.tb-time-track input[type=range] { width: 100%; accent-color: var(--tb-accent); }
+.tb-time-mark { position: absolute; left: var(--tb-mark); bottom: 0; transform: translateX(-50%); font-size: 10px; font-style: normal; color: var(--tb-muted); white-space: nowrap; }
+.tb-notes-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tb-panel button.tb-mini, .tb button.tb-mini { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; }
+.tb-mini[data-on] { border-color: var(--tb-bad); color: var(--tb-bad); background: var(--tb-bad-tint); }
+.tb-dictate { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.tb-heard { font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14rem; }
+.tb-autosave { font-size: 11px; }
+.tb-autosave[data-state="saved"] { color: var(--tb-good); }
+.tb-autosave[data-state="failed"] { color: var(--tb-bad); }
+.tb-polish { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--tb-accent); border-radius: var(--tb-radius); background: var(--tb-soft); }
+.tb-polish-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tb-polish-cols pre { margin: 4px 0 0; white-space: pre-wrap; font: inherit; font-size: 12px; max-height: 14rem; overflow: auto; padding: 6px; background: #fff; border-radius: 4px; }
+
+/* Several jobs at once. */
+.tb-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--tb-radius); background: var(--tb-accent); color: var(--stri-on-accent, #fff); }
+.tb-bulk select, .tb-bulk input { font: inherit; font-size: 12px; padding: 3px 6px; border-radius: 4px; border: 0; }
+.tb-bulk button { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: var(--tb-radius); border: 1px solid rgb(255 255 255 / .5); background: transparent; color: inherit; cursor: pointer; }
+.tb-bulk button.tb-primary { background: #fff; color: var(--tb-accent); border-color: #fff; }
+.tb-card[data-picked] { outline: 2px solid var(--tb-good); outline-offset: 1px; }
+
+/* The palette of standard jobs beside the grid. */
+.tb-body { display: grid; gap: 8px; min-width: 0; }
+.tb-body[data-palette] { grid-template-columns: 14rem minmax(0, 1fr); align-items: start; }
+.tbj { position: sticky; top: 0; display: grid; gap: 6px; max-height: 75vh; overflow: auto; padding: 8px; border: 1px solid var(--tb-border); border-radius: var(--tb-radius); background: var(--tb-bg); }
+.tbj-head { display: flex; align-items: baseline; gap: 6px; }
+.tbj-head .tb-quiet { font-size: 11px; }
+.tbj-search { font: inherit; font-size: 12px; padding: 4px 6px; border: 1px solid var(--tb-border); border-radius: var(--tb-radius); }
+.tbj-cat-head { width: 100%; display: flex; justify-content: space-between; font: inherit; font-size: 12px; font-weight: 600; text-align: left; padding: 4px 6px; border: 0; border-radius: 4px; background: var(--tb-soft); color: inherit; cursor: pointer; }
+.tbj-list { display: grid; gap: 4px; padding: 4px 0 4px 6px; }
+.tbj-chip { display: flex; justify-content: space-between; gap: 6px; padding: 3px 6px; font-size: 12px; border: 1px solid var(--tb-border); border-radius: 4px; background: #fff; cursor: grab; }
+.tbj-chip[data-dragging] { opacity: .7; box-shadow: var(--stri-shadow-lg, 0 4px 12px rgba(0,0,0,.2)); }
+.tbj-chip .tb-quiet { font-size: 10.5px; white-space: nowrap; }
+
+/* The day view: a person's day as one standard day wide. */
+.tb-track { position: relative; display: flex; align-items: stretch; min-height: 2.6rem; }
+.tb-track-day { position: absolute; inset: 0 auto 0 0; border-right: 2px dashed color-mix(in srgb, var(--tb-accent) 40%, transparent); pointer-events: none; }
+.tb-block { position: relative; flex: 0 0 auto; display: flex; padding-right: 6px; box-sizing: border-box; }
+.tb-block > .tb-card { flex: 1; min-width: 0; }
+.tb-block-h { position: absolute; right: 10px; bottom: 2px; font-size: 10px; color: var(--tb-muted); pointer-events: none; }
+.tb-block-edge { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: ew-resize; border-radius: 3px; background: color-mix(in srgb, var(--tb-accent) 25%, transparent); }
+.tb-block-edge:hover { background: var(--tb-accent); }
+
+/* Rows in the viewer's own order. */
+.tb-grip { cursor: grab; color: var(--tb-muted); font-size: 11px; line-height: 1.4; }
+.tb-person[draggable="true"] { cursor: grab; }
+.tb-person[data-dragging] { opacity: .5; }
+.tb-corner .tbp-link { font-size: 10px; }

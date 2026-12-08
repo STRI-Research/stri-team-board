@@ -44,6 +44,9 @@ export interface BoardExtras {
   hours(from: string, to: string): Promise<HoursView>;
   recordHours(staffId: string, date: string, kind: "overtime" | "toil_accrued", hours: number, notes: string): Promise<void>;
   clearHours(staffId: string, date: string): Promise<void>;
+  // Notes.
+  /** A job's notes rewritten as a diary entry by Claude (nothing is saved). Leave it out and the button doesn't show. */
+  polish?(text: string, context?: string): Promise<string>;
 }
 
 async function failure(res: Response, method: string, url: string): Promise<string> {
@@ -104,5 +107,6 @@ export function httpBoardExtras(base = "/api/board/x"): BoardExtras {
     hours: (from, to) => call(`hours?${qs({ from, to })}`),
     recordHours: (staffId, date, kind, hours, notes) => call("hours", "POST", { staffId, date, kind, hours, notes }),
     clearHours: (staffId, date) => call(`hours?${qs({ staffId, date })}`, "DELETE"),
+    polish: async (text, context) => (await call<{ text: string }>("polish", "POST", { text, context })).text,
   };
 }

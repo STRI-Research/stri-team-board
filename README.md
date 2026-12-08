@@ -177,6 +177,20 @@ export const { GET } = phoneUploadPage({ appName: "Research Software" });
 
 Let `api/phone-upload/` and `m/upload/` past the sign-in middleware. The key needs `jobs:read`, `jobs:write`, `absences:read` and `absences:write`, which every team app's key already has. `dayHeader` draws something in each day's header (Grounds: the weather).
 
+## The rest of the old board (v0.8.0)
+
+Step 6 stage 2 (8 Dec 2026), on every board:
+
+- **Jobs**, in the toolbar: the team's standard jobs by category, with a search. Drag one onto a day to make the job there, or into the week plan.
+- **Several jobs at once**: Ctrl or Cmd and click cards to pick them, then set their status, person or day.
+- **Copy and paste**, from the right-click menu: copy a job (or a week-plan card) and paste it onto any day.
+- **The day view** shows each person's day one standard day wide, each job as wide as its hours. Drag a job's right edge to change its hours in quarter-hours; in the middle of the day it borrows from the next job.
+- **Your own row order**: drag a person's name onto another's. Kept in this browser; "reset" puts the team's order back.
+- **The job panel**: a time slider marked at 7.5 hours (warning past it that overtime is recorded on the day); notes that save as you type; dictation (the browser's own); **Polish with AI**, which rewrites the notes as a diary entry for the person to take or leave (Administration's AI); **Save & mark complete** and **Reopen**. A job can't be completed without who, when, what and how long, plus what the tool's own fields need.
+- **A tool's own fields**: `jobFields` puts the tool's own part of a job in the panel and saves it with the job, as `extra`, through the tool's routes to Administration (Grounds: plots, trials and venue; `JobFields`).
+- **Boards refresh themselves** on coming back to the window and every two minutes, so changes made in another app or on a phone show.
+- A new job may keep its own name beside its standard job (`extra.name`, as Grounds' spray sheets do), and a standard job carries its category's `locationMode`.
+
 ## Lifted so far (v0.2.0)
 
 | From the Planner | Here |

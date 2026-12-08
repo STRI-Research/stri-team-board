@@ -132,9 +132,20 @@ test("syncPeople reads every page and fetches each person once", async () => {
 
 test("the job panel sends only what changed", async () => {
   const { diff } = await import("./ui/JobPanel");
-  const base = { templateId: "", label: "Mow", assigneeId: "ann", date: "2026-12-07", status: "Scheduled" as const, hours: "2", notes: "" };
+  const base = { templateId: "", label: "Mow", assigneeId: "ann", date: "2026-12-07", status: "Scheduled" as const, hours: "2", notes: "", extra: { plotIds: ["p1"] } };
   assert.deepEqual(diff(base, base), {});
   assert.deepEqual(diff(base, { ...base, assigneeId: PLANNED_ROW, hours: "" }), { assigneeId: null, hours: null });
   assert.deepEqual(diff(base, { ...base, templateId: "t1" }), { templateId: "t1" });
   assert.deepEqual(diff({ ...base, templateId: "t1", label: "" }, { ...base, templateId: "", label: "Roll" }), { templateId: null, label: "Roll" });
+  // A tool's own fields go only when they change.
+  assert.deepEqual(diff(base, { ...base, extra: { plotIds: ["p1", "p2"] } }), { extra: { plotIds: ["p1", "p2"] } });
+});
+
+test("a job can't be completed without who, when, what and how long, and the tool's own", async () => {
+  const { missingToComplete } = await import("./ui/JobPanel");
+  const f = { templateId: "", label: "Mow", assigneeId: "ann", date: "2026-12-07", status: "Completed" as const, hours: "2", notes: "", extra: {} };
+  assert.deepEqual(missingToComplete(f, null), []);
+  assert.deepEqual(missingToComplete({ ...f, assigneeId: PLANNED_ROW, hours: "" }, null), ["who did it", "the time it took"]);
+  const fields = { initial: () => ({}), render: () => null, missing: (v: Record<string, unknown>) => ((v.plotIds as string[] | undefined)?.length ? [] : ["a plot or trial"]) };
+  assert.deepEqual(missingToComplete(f, null, fields), ["a plot or trial"]);
 });

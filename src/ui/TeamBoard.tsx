@@ -17,7 +17,10 @@ import {
 } from "../extras";
 import type { BoardExtras } from "../extras-client";
 import { useBoard } from "./use-board";
-import { JobPanel, type PanelTarget } from "./JobPanel";
+import { JobPanel, type JobFields, type PanelTarget } from "./JobPanel";
+import { JobsPalette } from "./JobsPalette";
+import { BulkBar } from "./BulkBar";
+import { DayTrack } from "./DayTrack";
 import { AwayDialog } from "./AwayDialog";
 import { WeekPlan, quadrantOf } from "./WeekPlan";
 import { OverduePanel } from "./OverduePanel";
@@ -76,7 +79,14 @@ export interface TeamBoardProps {
   todoCategories?: string[];
   /** Anything to draw in a day's header (Grounds: the weather). */
   dayHeader?: (day: string) => ReactNode;
+
+  // ── v0.8.0 ─────────────────────────────────────────────────────────────
+  /** The tool's own fields in the job panel, saved with the job (Grounds: plots, trials, venue). */
+  jobFields?: JobFields;
 }
+
+/** Copied, ready to paste (the Planner's right-click clipboard). */
+type Clip = { kind: "job"; job: BoardJob } | { kind: "plan"; item: PlanItem };
 
 const AWAY_LABEL: Record<AwayState, string> = { away: "Away", remote: "WFH", offsite: "Off-site" };
 
@@ -86,11 +96,39 @@ const underPointer: CollisionDetection = (args) => {
   return hits.length ? hits : rectIntersection(args);
 };
 const PLAN_OPEN_KEY = (team: string) => `stri-board-plan-open:${team}`;
+const ORDER_KEY = (team: string) => `stri-board-order:${team}`;
+const PALETTE_KEY = (team: string) => `stri-board-palette:${team}`;
 
 export function TeamBoard(props: TeamBoardProps) {
   const { team, people, store, awaySource, readOnly = false, canEditRow = () => true, templates, jobExtras, crowdedAt = 4, actions, extras } = props;
   const board = useBoard(team, store, { mode: props.mode });
-  const layout = useMemo(() => buildBoard(team, people, board.jobs, board.days), [team, people, board.jobs, board.days]);
+  // The viewer's own order of the team's people, kept in this browser (the Planner's "your order").
+  const [order, setOrder] = useState<string[]>([]);
+  useEffect(() => { try { setOrder(JSON.parse(window.localStorage.getItem(ORDER_KEY(team)) ?? "[]")); } catch { setOrder([]); } }, [team]);
+  const saveOrder = (ids: string[]) => { setOrder(ids); try { window.localStorage.setItem(ORDER_KEY(team), JSON.stringify(ids)); } catch { /* private mode */ } };
+  const layout = useMemo(() => {
+    const l = buildBoard(team, people, board.jobs, board.days);
+    if (!order.length) return l;
+    const rank = new Map(order.map((id, i) => [id, i]));
+    const members = l.rows.filter((r) => r.member).sort((a, b) => (rank.get(a.id) ?? 1e6) - (rank.get(b.id) ?? 1e6));
+    return { ...l, rows: [...l.rows.filter((r) => r.planned), ...members, ...l.rows.filter((r) => !r.planned && !r.member)] };
+  }, [team, people, board.jobs, board.days, order]);
+  const [dragRow, setDragRow] = useState<string | null>(null);
+  function dropRow(onto: string) {
+    if (!dragRow || dragRow === onto) return;
+    const ids = layout.rows.filter((r) => r.member).map((r) => r.id).filter((id) => id !== dragRow);
+    ids.splice(ids.indexOf(onto), 0, dragRow);
+    saveOrder(ids);
+    setDragRow(null);
+  }
+
+  // Several jobs picked with Ctrl / Cmd and click; the palette of standard jobs; the clipboard.
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [palette, setPalette] = useState(false);
+  useEffect(() => { try { setPalette(window.localStorage.getItem(PALETTE_KEY(team)) === "1"); } catch { /* */ } }, [team]);
+  const togglePalette = () => setPalette((o) => { try { window.localStorage.setItem(PALETTE_KEY(team), o ? "0" : "1"); } catch { /* */ } return !o; });
+  const [clip, setClip] = useState<Clip | null>(null);
+  const [cardMenu, setCardMenu] = useState<{ x: number; y: number; clip: Clip } | null>(null);
   const [panel, setPanel] = useState<PanelTarget | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const now = today();
@@ -184,9 +222,35 @@ export function TeamBoard(props: TeamBoardProps) {
   }
 
   function openMenu(e: ReactMouseEvent, row: BoardRow, day: string) {
-    if (row.planned || !awaySource || !canMarkAway(row.id) || !(awaySource.mark || awaySource.clear)) return;
+    const away = !row.planned && !!awaySource && canMarkAway(row.id) && !!(awaySource.mark || awaySource.clear);
+    const paste = !readOnly && canEditRow(row.id);
+    if (!away && !paste) return;
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, rowId: row.id, name: row.name, day });
+  }
+  /** A copy of a job, or a week-plan card, made on this day and row. */
+  async function paste(c: Clip, rowId: string, day: string) {
+    const assigneeId = rowId === PLANNED_ROW ? null : rowId;
+    if (c.kind === "job") {
+      const extra = props.jobFields?.initial(c.job);
+      await board.create({
+        templateId: c.job.templateId ?? null, label: c.job.label, notes: c.job.notes ?? "", hours: c.job.hours ?? null,
+        assigneeId, date: day, ...(extra && Object.keys(extra).length ? { extra } : {}),
+      });
+    } else {
+      // A plan card copied onto a day makes the job and leaves the card in the plan (as the Planner).
+      await board.create({
+        templateId: c.item.templateId, label: c.item.title, notes: c.item.templateId ? c.item.notes : [c.item.title, c.item.notes].filter(Boolean).join("\n"),
+        hours: c.item.estimatedHours != null && c.item.estimatedHours <= 24 ? c.item.estimatedHours : null, assigneeId, date: day,
+      });
+    }
+  }
+  async function applyBulk(patch: JobPatch) {
+    const ids = [...picked];
+    let failed = 0;
+    for (const id of ids) if (!(await board.update(id, patch))) failed++;
+    if (failed) setNotice(`${failed} of ${ids.length} couldn't be changed. The board says why above.`);
+    else setPicked(new Set());
   }
   async function markAway(input: MarkAway): Promise<boolean> {
     if (!awaySource?.mark) return false;
@@ -226,7 +290,24 @@ export function TeamBoard(props: TeamBoardProps) {
     const overId = String(e.over.id);
     const item = e.active.data.current?.plan as PlanItem | undefined;
     const job = e.active.data.current?.job as BoardJob | undefined;
+    const tmpl = e.active.data.current?.template as JobTemplateOption | undefined;
     const quadrant = quadrantOf(overId);
+    if (tmpl) {
+      // A standard job from the palette: a job on that day, or an item in the plan.
+      if (quadrant) {
+        if (!extras || !canPlan) return;
+        const meta = QUADRANT_META[quadrant];
+        try {
+          await extras.addPlan({ title: tmpl.name, templateId: tmpl.id, category: tmpl.category ?? "", importance: meta.importance, neededBy: meta.timeCritical ? sundayOf(now) : null, estimatedHours: tmpl.hours ?? null });
+        } catch (err) { setNotice(err instanceof Error ? err.message : String(err)); }
+        void loadPlan();
+        return;
+      }
+      const target = dropPatch(overId);
+      if (!target || !canEditRow(target.assigneeId ?? PLANNED_ROW)) return;
+      await board.create({ templateId: tmpl.id, label: tmpl.name, assigneeId: target.assigneeId ?? null, date: target.date ?? null, hours: tmpl.hours ?? null });
+      return;
+    }
     if (item && extras) {
       try {
         if (quadrant) {
@@ -274,7 +355,25 @@ export function TeamBoard(props: TeamBoardProps) {
     return board.update(target.job.id, input as JobPatch);
   }
 
-  const cols = `minmax(11rem, 14rem) repeat(${board.days.length}, minmax(${board.mode === "month" ? "4.5rem" : "8rem"}, 1fr))`;
+  const dayView = board.mode === "day";
+  const cols = dayView
+    ? "minmax(11rem, 14rem) minmax(min-content, 1fr)"
+    : `minmax(11rem, 14rem) repeat(${board.days.length}, minmax(${board.mode === "month" ? "4.5rem" : "8rem"}, 1fr))`;
+  /** A click on a card: Ctrl / Cmd picks it for a bulk change; otherwise it opens. */
+  const clickJob = (job: BoardJob, e?: ReactMouseEvent) => {
+    if (e && (e.ctrlKey || e.metaKey)) {
+      if (readOnly || !isOwn(job, team) || !canEditRow(job.assigneeId ?? PLANNED_ROW)) return;
+      setPicked((s) => { const n = new Set(s); if (n.has(job.id)) n.delete(job.id); else n.add(job.id); return n; });
+      return;
+    }
+    openJob(job);
+  };
+  const copyMenu = (job: BoardJob) => (e: ReactMouseEvent) => {
+    if (readOnly) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setCardMenu({ x: e.clientX, y: e.clientY, clip: { kind: "job", job } });
+  };
   const memberRows = layout.rows.filter((r) => !r.planned && !r.guest);
 
   return (
@@ -300,6 +399,9 @@ export function TeamBoard(props: TeamBoardProps) {
         {marking && markable.length > 0 && (
           <button type="button" onClick={() => setAwayFor({ personId: markable[0].id, date: now })}>Mark away</button>
         )}
+        {!readOnly && (templates?.length ?? 0) > 0 && (
+          <button type="button" aria-pressed={palette} onClick={togglePalette} title="Standard jobs to drag onto the board">Jobs</button>
+        )}
         {extras && !readOnly && (
           <button type="button" className="tb-undone" data-some={overdueCount > 0 || undefined} onClick={() => setOverdueOpen(true)}
             title="Jobs past their day and not done">
@@ -311,6 +413,9 @@ export function TeamBoard(props: TeamBoardProps) {
       </div>
       {board.error && <div className="tb-error" role="alert">{board.error}</div>}
       {awayError && <div className="tb-error" role="alert">{awayError}</div>}
+      {picked.size > 0 && (
+        <BulkBar count={picked.size} rows={layout.rows} canEditRow={canEditRow} onApply={applyBulk} onClear={() => setPicked(new Set())} />
+      )}
       {notice && (
         <div className="tb-notice" role="status">
           {notice} <button type="button" className="tbp-link" onClick={() => setNotice(null)} aria-label="Dismiss">×</button>
@@ -321,11 +426,23 @@ export function TeamBoard(props: TeamBoardProps) {
         {extras && (
           <WeekPlan team={team} extras={extras} items={plan} loading={planLoading} error={planError} today={now} canPlan={canPlan}
             people={memberRows.map((r) => ({ id: r.id, name: r.name }))} templates={templates}
-            open={planOpen} onToggle={togglePlan} onChanged={() => { void loadPlan(); void board.refresh(); }} onError={setNotice} />
+            open={planOpen} onToggle={togglePlan} onChanged={() => { void loadPlan(); void board.refresh(); }} onError={setNotice}
+            onCopy={(item, e) => { e.preventDefault(); setCardMenu({ x: e.clientX, y: e.clientY, clip: { kind: "plan", item } }); }}
+            pasteLabel={clip?.kind === "job" ? clip.job.label : null}
+            onPaste={async (q) => {
+              if (clip?.kind !== "job") return;
+              const meta = QUADRANT_META[q];
+              try { await extras.planFromJob(clip.job.id, { importance: meta.importance, neededBy: meta.timeCritical ? sundayOf(now) : null, keepJob: true }); } catch (err) { setNotice(err instanceof Error ? err.message : String(err)); }
+              void loadPlan();
+            }} />
         )}
+        <div className="tb-body" data-palette={palette || undefined}>
+        {palette && templates && <JobsPalette templates={templates} onClose={togglePalette} />}
         <div className="tb-scroll">
           <div className="tb-grid" style={{ gridTemplateColumns: cols }} aria-busy={board.loading} data-compact={board.mode === "month" || undefined}>
-            <div className="tb-corner" />
+            <div className="tb-corner">
+              {order.length > 0 && <button type="button" className="tbp-link" onClick={() => saveOrder([])} title="Back to the team's order">your order · reset</button>}
+            </div>
             {board.days.map((d) => {
               const l = dayLabel(d);
               return (
@@ -340,7 +457,8 @@ export function TeamBoard(props: TeamBoardProps) {
               const open = todoDays.filter((t) => t.staffId === row.id && !t.done).length;
               return (
                 <Row key={row.id} row={row}
-                  todos={extras && !row.planned && !row.guest ? { open, onOpen: () => setTodosFor({ id: row.id, name: row.name }) } : undefined}>
+                  todos={extras && !row.planned && !row.guest ? { open, onOpen: () => setTodosFor({ id: row.id, name: row.name }) } : undefined}
+                  order={row.member ? { dragging: dragRow === row.id, onStart: () => setDragRow(row.id), onDrop: () => dropRow(row.id) } : undefined}>
                   {board.days.map((d) => {
                     const key = cellId(row.id, d);
                     const jobs = layout.cells.get(key) ?? [];
@@ -366,7 +484,10 @@ export function TeamBoard(props: TeamBoardProps) {
                         extraHours={canRecord ? extraHoursOn(total, d, dayOff) : 0}
                         onHours={canRecord ? (ev) => setHoursFor({ row, day: d, total, dayOff, x: ev.clientX, y: ev.clientY }) : undefined}
                         onStartAdd={() => startNew(row.planned ? null : row.id, d)}
-                        onJobClick={openJob}
+                        onJobClick={clickJob}
+                        onCardMenu={copyMenu}
+                        picked={picked}
+                        dayView={dayView ? { editable: (j) => editable && isOwn(j, team), onResize: (changes) => { for (const c of changes) void board.update(c.id, { hours: c.hours }); } } : undefined}
                         onContextMenu={(e) => openMenu(e, row, d)}
                       />
                     );
@@ -376,13 +497,14 @@ export function TeamBoard(props: TeamBoardProps) {
             })}
           </div>
         </div>
+        </div>
 
         {layout.unscheduled.length > 0 && (
           <div className="tb-rail">
             <h3>Not yet given a day <span>{layout.unscheduled.length}</span></h3>
             <div className="tb-rail-list">
               {layout.unscheduled.map((j) => (
-                <Card key={j.id} job={j} now={now} team={team} draggable={!readOnly && canEditRow(j.assigneeId ?? PLANNED_ROW)} onClick={openJob} />
+                <Card key={j.id} job={j} now={now} team={team} draggable={!readOnly && canEditRow(j.assigneeId ?? PLANNED_ROW)} onClick={clickJob} onMenu={copyMenu(j)} picked={picked.has(j.id)} />
               ))}
             </div>
           </div>
@@ -394,17 +516,34 @@ export function TeamBoard(props: TeamBoardProps) {
           <div className="tb-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.key === "Escape" && setMenu(null)}>
             <div className="tb-menu-head">{menu.name}, {dayLabel(menu.day).weekday} {dayLabel(menu.day).day} {dayLabel(menu.day).month}</div>
-            {awaySource?.mark && (
+            {!readOnly && canEditRow(menu.rowId) && (
+              <button type="button" role="menuitem" disabled={!clip}
+                onClick={() => { if (clip) void paste(clip, menu.rowId, menu.day); setMenu(null); }}>
+                {!clip ? "Nothing copied yet" : clip.kind === "job" ? `Paste "${clip.job.label}"` : `Schedule "${clip.item.title}" here`}
+              </button>
+            )}
+            {awaySource?.mark && menu.rowId !== PLANNED_ROW && canMarkAway(menu.rowId) && (
               <button type="button" role="menuitem" autoFocus onClick={() => { setAwayFor({ personId: menu.rowId, date: menu.day }); setMenu(null); }}>
                 Mark away…
               </button>
             )}
-            {awaySource?.clear && (
+            {awaySource?.clear && menu.rowId !== PLANNED_ROW && canMarkAway(menu.rowId) && (
               <button type="button" role="menuitem" disabled={!away?.get(cellId(menu.rowId, menu.day))}
                 onClick={() => { void clearAway(menu.rowId, menu.day); setMenu(null); }}>
                 Clear away
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {cardMenu && (
+        <div className="tb-menu-backdrop" onMouseDown={() => setCardMenu(null)} onContextMenu={(e) => { e.preventDefault(); setCardMenu(null); }}>
+          <div className="tb-menu" role="menu" style={{ left: cardMenu.x, top: cardMenu.y }} onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.key === "Escape" && setCardMenu(null)}>
+            <button type="button" role="menuitem" autoFocus onClick={() => { setClip(cardMenu.clip); setCardMenu(null); }}>
+              {cardMenu.clip.kind === "job" ? "Copy job" : "Copy"}
+            </button>
           </div>
         </div>
       )}
@@ -431,13 +570,18 @@ export function TeamBoard(props: TeamBoardProps) {
           canEditRow={canEditRow}
           canDelete={!!store.remove}
           extras={panel.kind === "edit" ? jobExtras?.(panel.job) : undefined}
+          fields={props.jobFields}
+          client={extras}
+          onAutosave={panel.kind === "edit" ? async (notes) => {
+            try { await store.update(panel.job.id, { notes }); return true; } catch { return false; }
+          } : undefined}
           below={panel.kind === "edit" && extras ? (
             <Attachments extras={extras} jobId={panel.job.id}
               canChange={!readOnly && isOwn(panel.job, team) && canEditRow(panel.job.assigneeId ?? PLANNED_ROW)} />
           ) : undefined}
           onSave={(input) => savePanel(panel, input)}
           onDelete={panel.kind === "edit" ? () => board.remove(panel.job.id) : undefined}
-          onClose={() => setPanel(null)}
+          onClose={() => { setPanel(null); void board.refresh(); }}
         />
       )}
 
@@ -468,10 +612,20 @@ export function TeamBoard(props: TeamBoardProps) {
   );
 }
 
-function Row({ row, todos, children }: { row: BoardRow; todos?: { open: number; onOpen(): void }; children: ReactNode }) {
+function Row({ row, todos, order, children }: {
+  row: BoardRow;
+  todos?: { open: number; onOpen(): void };
+  /** The viewer's own order: drag a person's name onto another's. */
+  order?: { dragging: boolean; onStart(): void; onDrop(): void };
+  children: ReactNode;
+}) {
   return (
     <>
-      <div className="tb-person" data-planned={row.planned || undefined} data-guest={row.guest || undefined}>
+      <div className="tb-person" data-planned={row.planned || undefined} data-guest={row.guest || undefined} data-dragging={order?.dragging || undefined}
+        draggable={!!order} onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; order?.onStart(); }}
+        onDragOver={(e) => { if (order) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); order?.onDrop(); }}
+        title={order ? "Drag to put the rows in your own order" : undefined}>
+        {order && <span className="tb-grip" aria-hidden>⠿</span>}
         <span className="tb-name">{row.name}</span>
         {row.teamAdmin && <span className="tb-badge" title="Team Admin">TA</span>}
         {row.guest && <span className="tb-badge tb-badge-guest" title="Not on this team; holds one of its jobs">Guest</span>}
@@ -508,7 +662,11 @@ interface CellProps {
   extraHours: number;
   onHours?: (e: ReactMouseEvent) => void;
   onStartAdd(): void;
-  onJobClick?: (job: BoardJob) => void;
+  onJobClick?: (job: BoardJob, e?: ReactMouseEvent) => void;
+  onCardMenu?: (job: BoardJob) => (e: ReactMouseEvent) => void;
+  picked?: Set<string>;
+  /** The day view: jobs as wide as their hours, resizable. */
+  dayView?: { editable(job: BoardJob): boolean; onResize(changes: { id: string; hours: number }[]): void };
   onContextMenu?: (e: ReactMouseEvent) => void;
 }
 
@@ -538,8 +696,12 @@ function Cell(p: CellProps) {
       title={p.editable ? "Double-click to add a job" : "You can't change this row"}
     >
       {p.away && <span className="tb-away">{AWAY_LABEL[p.away]}</span>}
-      {p.jobs.map((j) => (
-        <Card key={j.id} job={j} now={p.now} team={p.team} draggable={p.draggable && p.editable && isOwn(j, p.team)} compact={p.compact} onClick={p.onJobClick} />
+      {p.dayView ? (
+        <DayTrack jobs={p.jobs} editable={p.dayView.editable} onResize={p.dayView.onResize}
+          renderCard={(j) => <Card job={j} now={p.now} team={p.team} draggable={p.draggable && p.editable && isOwn(j, p.team)} onClick={p.onJobClick} onMenu={p.onCardMenu?.(j)} picked={p.picked?.has(j.id)} />} />
+      ) : p.jobs.map((j) => (
+        <Card key={j.id} job={j} now={p.now} team={p.team} draggable={p.draggable && p.editable && isOwn(j, p.team)} compact={p.compact}
+          onClick={p.onJobClick} onMenu={p.onCardMenu?.(j)} picked={p.picked?.has(j.id)} />
       ))}
       {p.todos?.map((t) => (
         <button key={t.todoId} type="button" className="tb-todo" data-done={t.done || undefined}
@@ -564,7 +726,10 @@ function Cell(p: CellProps) {
   );
 }
 
-function Card({ job, now, team, draggable, compact, onClick }: { job: BoardJob; now: string; team: Team; draggable: boolean; compact?: boolean; onClick?: (j: BoardJob) => void }) {
+function Card({ job, now, team, draggable, compact, onClick, onMenu, picked }: {
+  job: BoardJob; now: string; team: Team; draggable: boolean; compact?: boolean;
+  onClick?: (j: BoardJob, e?: ReactMouseEvent) => void; onMenu?: (e: ReactMouseEvent) => void; picked?: boolean;
+}) {
   const foreign = !isOwn(job, team);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: job.id, data: { job }, disabled: !draggable });
   return (
@@ -578,7 +743,9 @@ function Card({ job, now, team, draggable, compact, onClick }: { job: BoardJob; 
       data-compact={compact || undefined}
       data-foreign={foreign || undefined}
       style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 50 } : undefined}
-      onClick={() => onClick?.(job)}
+      data-picked={picked || undefined}
+      onClick={(e) => onClick?.(job, e)}
+      onContextMenu={onMenu}
       onDoubleClick={(e) => e.stopPropagation()}
       title={`${foreign ? `${job.team}: ` : ""}${job.label}${job.notes ? `\n${job.notes}` : ""}`}
     >

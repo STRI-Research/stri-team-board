@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import {
   QUADRANTS, QUADRANT_META, fmtHours, isRolledOver, mondayOf, quadrantFor, urgencyReason, weekLabel, weeksWaiting,
@@ -38,6 +38,11 @@ export interface WeekPlanProps {
   /** Reload the plan (and the board, when a job was made or went). */
   onChanged(): void;
   onError(message: string): void;
+  /** Right-click a card: copy it, to paste onto a day (v0.8.0). */
+  onCopy?(item: PlanItem, e: MouseEvent<HTMLElement>): void;
+  /** A copied job, ready to paste into a column. */
+  pasteLabel?: string | null;
+  onPaste?(quadrant: Quadrant): void;
 }
 
 export function WeekPlan(p: WeekPlanProps) {
@@ -87,8 +92,19 @@ export function WeekPlan(p: WeekPlanProps) {
 function Column(p: WeekPlanProps & { quadrant: Quadrant; items: PlanItem[] }) {
   const meta = QUADRANT_META[p.quadrant];
   const { setNodeRef, isOver } = useDroppable({ id: `${QUADRANT_DROP}${p.quadrant}`, disabled: !p.canPlan });
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
-    <div ref={setNodeRef} className="tbp-col" data-q={p.quadrant} data-over={isOver || undefined}>
+    <div ref={setNodeRef} className="tbp-col" data-q={p.quadrant} data-over={isOver || undefined}
+      onContextMenu={(e) => { if (!p.canPlan || !p.onPaste) return; e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}>
+      {menu && (
+        <div className="tb-menu-backdrop" onMouseDown={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }}>
+          <div className="tb-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
+            <button type="button" role="menuitem" autoFocus disabled={!p.pasteLabel} onClick={() => { p.onPaste?.(p.quadrant); setMenu(null); }}>
+              {p.pasteLabel ? `Paste "${p.pasteLabel}" here` : "Nothing copied yet"}
+            </button>
+          </div>
+        </div>
+      )}
       <h4>{meta.label} <span>{p.items.length}</span></h4>
       <p className="tbp-blurb">{meta.blurb}</p>
       {p.items.length ? p.items.map((i) => <Card key={i.id} item={i} {...p} />) : <p className="tb-quiet tbp-empty">Nothing here</p>}
@@ -108,6 +124,7 @@ function Card(p: WeekPlanProps & { item: PlanItem }) {
   }
   return (
     <div ref={setNodeRef} {...(p.canPlan ? { ...listeners, ...attributes } : {})} className="tbp-card" data-dragging={isDragging || undefined}
+      onContextMenu={(e) => { if (!p.onCopy) return; e.stopPropagation(); p.onCopy(i, e); }}
       style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 60 } : undefined}
       title={p.canPlan ? "Drag onto the board below to give it a day, or into another column to re-rank it" : undefined}>
       <div className="tbp-title">{i.title}</div>
