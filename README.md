@@ -150,6 +150,33 @@ const ideas = await admin.suggestNews(actor, transcript); // when day.ai
 The key needs `news:read`, and `news:react` to post, vote and react. The
 ticker's weather cards belong to Research Grounds, which adds them itself.
 
+## The old board's extras (v0.7.0)
+
+Sam, 8 Dec 2026: the shared board gets every extra of the Planner's old one, for every team. They are kept in Research Administration, and Administration decides who may do what.
+
+- **Week plan**, above the board, folded away until opened. Work the team wants done but hasn't given a day, in four columns by importance and how soon it's needed: Do this week, Plan it in, Fit around, Someday. Drag a card onto a day to make it a job there; drag a job up into a column to put it back in the plan (deleted from the board unless it was completed). **Plan the week** is the Monday review: carry over what was promised and not done, commit new work to the week, drop what isn't happening. Its Team Admins change it; everyone in the team sees it. Administration says who may (`canPlan` overrides).
+- **Personal to-dos**, on a person's row on the days they fall due: one-off, weekly, fortnightly, or monthly on a date or the nth weekday. Tick them on the board. The 📋 on a person's row opens their list, for them or a Team Admin of their team.
+- **Left undone**, in the toolbar: the team's jobs past their day and not finished. Give the reason (one click, or several at once), with undo; send one back to the week plan; complete it after the fact ("Rescued" in its panel); or delete it. With the reasons of the last 30 days.
+- **Attachments** in a job's panel: upload, camera, or **Phone QR**, a 15-minute link that lets whoever scans it add photos to that job without signing in. Big phone photos are scaled down before sending (the limit is 4 MB).
+- **Overtime and TOIL on a day**: a cell shows its hours against the 7.5-hour day, and a dashed **+1.5h** when a person's day runs over (every hour at a weekend or on a day off). Click it to bank the hours as TOIL, or as paid overtime for those marked for it on Administration's Absence tab.
+
+A tool turns them on in three files and one prop:
+
+```ts
+// app/api/board/x/[...path]/route.ts — behind the sign-in
+export const { GET, POST, PATCH, PUT, DELETE } = boardExtrasRoute({ team: "Software", admin: adminClient, actor: actorToken, signedIn });
+// app/api/phone-upload/[token]/route.ts — outside the sign-in
+export const { GET, POST } = phoneUploadRoute({ admin: adminClient });
+// app/m/upload/[token]/route.ts — outside the sign-in: a self-contained phone page
+export const { GET } = phoneUploadPage({ appName: "Research Software" });
+```
+
+```tsx
+<TeamBoard ... extras={useMemo(() => httpBoardExtras(), [])} me={myAdministrationId} canActFor={(id) => teamAdmin || id === me} />
+```
+
+Let `api/phone-upload/` and `m/upload/` past the sign-in middleware. The key needs `jobs:read`, `jobs:write`, `absences:read` and `absences:write`, which every team app's key already has. `dayHeader` draws something in each day's header (Grounds: the weather).
+
 ## Lifted so far (v0.2.0)
 
 | From the Planner | Here |

@@ -47,6 +47,8 @@ export interface BoardJob {
   notes?: string;
   /** Planned hours, counted against the day. */
   hours?: number | null;
+  /** Completed after the fact, from the list of jobs left undone. */
+  completedViaRescue?: boolean;
   /** Anything the tool wants back in its own handlers (trial ids, plots...). */
   meta?: Record<string, unknown>;
 }
@@ -60,6 +62,8 @@ export interface JobPatch {
   templateId?: string | null;
   notes?: string;
   hours?: number | null;
+  /** Marked complete after the fact, from the list of jobs left undone. */
+  completedViaRescue?: boolean;
 }
 
 export interface NewJob extends JobPatch {

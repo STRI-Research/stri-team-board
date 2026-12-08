@@ -25,6 +25,8 @@ export interface JobPanelProps {
   canEditRow: (rowId: string) => boolean;
   canDelete: boolean;
   extras?: ReactNode;
+  /** Below the job's fields: its attachments (v0.7.0). */
+  below?: ReactNode;
   onSave(input: JobPatch | Omit<NewJob, "team">): Promise<boolean>;
   onDelete?(): Promise<boolean>;
   onClose(): void;
@@ -163,6 +165,9 @@ export function JobPanel(p: JobPanelProps) {
       <form className="tb-panel" role="dialog" aria-modal="true" aria-label={title} onSubmit={save}>
         <header className="tb-panel-head">
           <h2>{title}</h2>
+          {!isNew && (p.target as { job: BoardJob }).job.completedViaRescue && (
+            <span className="tb-panel-status tb-rescued" title="Marked complete after the fact, from the jobs left undone">Rescued</span>
+          )}
           {!isNew && <span className="tb-panel-status" data-status={form.status}>{form.status}</span>}
           <button type="button" className="tb-panel-x" onClick={p.onClose} aria-label="Close">×</button>
         </header>
@@ -232,6 +237,8 @@ export function JobPanel(p: JobPanelProps) {
           </label>
 
           {p.extras}
+
+          {p.below}
 
           {problem && <p className="tb-error" role="alert">{problem}</p>}
         </div>

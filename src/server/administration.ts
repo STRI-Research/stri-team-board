@@ -1,6 +1,7 @@
 import type { AwayDay, AwayState, BoardJob, BoardPerson, JobPatch, JobStatus, JobTemplateOption, MarkAway, NewJob, Team } from "../types";
 import type { MyTraining, TrainingSession } from "../training";
 import type { NewsDay, NewsKind, NewsNote, TickerItem } from "../news";
+import type { DayExtra, MissReason, NewPlanItem, Overdue, PlanItem, PlanPatch, Todo, TodoDay, TodoInput, TodoTick } from "../extras";
 
 /**
  * Server-side client for Administration, the master of the Research staff
@@ -58,6 +59,7 @@ export function toBoardJob(j: AdminJob): BoardJob {
     templateId: j.templateId,
     notes: j.notes,
     hours: j.hours,
+    completedViaRescue: j.completedViaRescue,
     meta: {
       category: j.category,
       venue: j.venue || null,
@@ -79,6 +81,7 @@ export function toAdminPatch(p: JobPatch): Record<string, unknown> {
   if (p.notes !== undefined) out.notes = p.notes;
   if (p.templateId !== undefined) out.templateId = p.templateId;
   if (p.label !== undefined) out.name = p.label;
+  if (p.completedViaRescue !== undefined) out.completedViaRescue = p.completedViaRescue;
   return out;
 }
 
@@ -98,6 +101,17 @@ export function toAdminAway(m: MarkAway): Record<string, unknown> {
     includeWeekends: m.includeWeekends === true,
     ...(m.reason === "toil" && m.toilHours !== undefined ? { toilHours: m.toilHours } : {}),
   };
+}
+
+/** An attachment as Administration gives it: `path` is in its private store. */
+export interface AdminAttachment {
+  id: string;
+  jobId: string;
+  title: string;
+  path: string;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  createdAt: string;
 }
 
 /** One entry of GET /api/v1/changes. */
@@ -157,6 +171,27 @@ export function administration(opts: AdministrationOptions) {
       throw new AdministrationError(res.status, body, `Administration ${init.method ?? "GET"} ${path} failed (${res.status})`);
     }
     if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+
+  /** A multipart upload (an attachment), refused as `call` refuses. */
+  async function upload<T>(path: string, form: FormData, actor?: string): Promise<T> {
+    const res = await f(`${base}/api/v1${path}`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        authorization: `Bearer ${opts.apiKey}`,
+        accept: "application/json",
+        ...(actor ? { "x-stri-actor": actor } : {}),
+        ...(opts.bypassToken ? { "x-vercel-protection-bypass": opts.bypassToken } : {}),
+      },
+      body: form,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new AdministrationError(res.status, body, `Administration POST ${path} failed (${res.status})`);
+    }
     return (await res.json()) as T;
   }
 
@@ -343,6 +378,142 @@ export function administration(opts: AdministrationOptions) {
       const headers = new Headers({ "x-content-type-options": "nosniff", "content-disposition": "inline", "cache-control": "private, max-age=300" });
       for (const h of ["content-type", "content-length"]) { const v = res.headers.get(h); if (v) headers.set(h, v); }
       return new Response(res.body, { headers });
+    },
+
+    // ── The board's extras (v0.7.0), kept in Administration for every team ──
+    // Each change is made as the signed-in person (`actor`); Administration
+    // decides. The key needs jobs:read and jobs:write (absences:read and
+    // absences:write for hours).
+
+    /** A team's week plan (items not yet given a day), and whether the person may change it. */
+    async plan(actor: string, team: Team): Promise<{ items: PlanItem[]; canPlan: boolean }> {
+      const r = await call<{ items: PlanItem[]; canPlan?: boolean }>(`/planned-work?${new URLSearchParams({ team })}`, { actor });
+      return { items: r.items, canPlan: r.canPlan === true };
+    },
+    addPlan(actor: string, team: Team, item: NewPlanItem): Promise<PlanItem> {
+      return call("/planned-work", { method: "POST", body: JSON.stringify({ ...item, team }), actor });
+    },
+    changePlan(actor: string, id: string, patch: PlanPatch): Promise<PlanItem> {
+      return call(`/planned-work/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch), actor });
+    },
+    dropPlan(actor: string, id: string, reason = ""): Promise<void> {
+      return call(`/planned-work/${encodeURIComponent(id)}?${new URLSearchParams({ reason })}`, { method: "DELETE", actor });
+    },
+    async schedulePlan(actor: string, id: string, assigneeId: string | null, date: string): Promise<{ item: PlanItem; job: BoardJob }> {
+      const r = await call<{ item: PlanItem; job: AdminJob }>(`/planned-work/${encodeURIComponent(id)}/schedule`, { method: "POST", body: JSON.stringify({ assigneeId, date }), actor });
+      return { item: r.item, job: toBoardJob(r.job) };
+    },
+    planFromJob(actor: string, jobId: string, o: { importance: "high" | "normal"; neededBy: string | null; notes?: string; keepJob?: boolean }): Promise<PlanItem> {
+      return call("/planned-work/from-job", { method: "POST", body: JSON.stringify({ jobId, ...o }), actor });
+    },
+    review(actor: string, team: Team, week: string): Promise<{ week: string; carried: PlanItem[]; uncommitted: PlanItem[] }> {
+      return call(`/planned-work/review?${new URLSearchParams({ team, week })}`, { actor });
+    },
+    commitWeek(actor: string, ids: string[], week: string): Promise<{ rolled: number; skipped: number }> {
+      return call("/planned-work/review", { method: "POST", body: JSON.stringify({ ids, week }), actor });
+    },
+
+    /** The to-dos falling due for these people in [from, to] (up to 62 days). */
+    async todoDays(staffIds: string[], from: string, to: string): Promise<TodoDay[]> {
+      if (!staffIds.length) return [];
+      return (await call<{ items: TodoDay[] }>(`/todos?${new URLSearchParams({ staffIds: staffIds.join(","), from, to })}`)).items;
+    },
+    todos(actor: string, staffId: string): Promise<{ todos: Todo[]; completions: TodoTick[] }> {
+      return call(`/staff/${encodeURIComponent(staffId)}/todos`, { actor });
+    },
+    addTodo(actor: string, staffId: string, t: TodoInput): Promise<Todo> {
+      return call(`/staff/${encodeURIComponent(staffId)}/todos`, { method: "POST", body: JSON.stringify(t), actor });
+    },
+    changeTodo(actor: string, id: string, patch: Partial<TodoInput>): Promise<Todo> {
+      return call(`/todos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch), actor });
+    },
+    deleteTodo(actor: string, id: string): Promise<void> {
+      return call(`/todos/${encodeURIComponent(id)}`, { method: "DELETE", actor });
+    },
+    tickTodo(actor: string, id: string, dueDate: string, done: boolean): Promise<void> {
+      return call(`/todos/${encodeURIComponent(id)}/done`, { method: "PUT", body: JSON.stringify({ dueDate, done }), actor });
+    },
+
+    /** A team's jobs left undone, with the reasons of the last 30 days. */
+    async overdue(actor: string, team: Team, sorted = false): Promise<Overdue> {
+      const r = await call<{ today: string; overdue: (AdminJob & { reason: Overdue["overdue"][number]["reason"] })[]; trends: Overdue["trends"] }>(
+        `/jobs/overdue?${new URLSearchParams({ team, ...(sorted ? { sorted: "1" } : {}) })}`, { actor },
+      );
+      return {
+        today: r.today,
+        trends: r.trends,
+        overdue: r.overdue.map(({ reason, ...j }) => ({ job: { ...toBoardJob(j), assigneeName: j.assignee?.name ?? null }, reason })),
+      };
+    },
+    recordMisses(actor: string, items: { jobId: string; missedDate: string; reason: MissReason; notes?: string }[]): Promise<{ recorded: number }> {
+      return call("/jobs/misses", { method: "POST", body: JSON.stringify({ items }), actor });
+    },
+    clearMiss(actor: string, jobId: string, missedDate: string): Promise<void> {
+      return call(`/jobs/misses?${new URLSearchParams({ jobId, missedDate })}`, { method: "DELETE", actor });
+    },
+
+    /** A job's attachments; `path` opens through `jobFile`. */
+    async attachments(actor: string, jobId: string): Promise<AdminAttachment[]> {
+      return (await call<{ items: AdminAttachment[] }>(`/jobs/${encodeURIComponent(jobId)}/attachments`, { actor })).items;
+    },
+    /** Attach a file (a photo, PDF, Word or Excel file, up to 4 MB), as the signed-in person. */
+    async attach(actor: string, jobId: string, file: Blob, name: string, title = ""): Promise<AdminAttachment> {
+      const form = new FormData();
+      form.set("file", file, name);
+      if (title) form.set("title", title);
+      return upload<AdminAttachment>(`/jobs/${encodeURIComponent(jobId)}/attachments`, form, actor);
+    },
+    detach(actor: string, jobId: string, attachmentId: string): Promise<void> {
+      return call(`/jobs/${encodeURIComponent(jobId)}/attachments/${encodeURIComponent(attachmentId)}`, { method: "DELETE", actor });
+    },
+    /** A 15-minute phone photo link for one job. */
+    uploadLink(actor: string, jobId: string): Promise<{ token: string; expiresAt: string }> {
+      return call(`/jobs/${encodeURIComponent(jobId)}/upload-link`, { method: "POST", actor });
+    },
+    /** The job a phone link is for; null once it has expired. */
+    async uploadLinkJob(token: string): Promise<{ jobId: string; name: string; date: string | null; assignee: string | null } | null> {
+      try {
+        return await call(`/upload-links/${encodeURIComponent(token)}`);
+      } catch (e) {
+        if (e instanceof AdministrationError && (e.status === 410 || e.status === 404)) return null;
+        throw e;
+      }
+    },
+    /** A photo from a phone link. Throws AdministrationError 410 once the link has expired. */
+    uploadByLink(token: string, file: Blob, name: string, title = ""): Promise<AdminAttachment> {
+      const form = new FormData();
+      form.set("file", file, name);
+      if (title) form.set("title", title);
+      return upload<AdminAttachment>(`/upload-links/${encodeURIComponent(token)}`, form);
+    },
+    /** An attachment's bytes, as a Response to send on from a route behind this app's sign-in. Null when there is none. */
+    async jobFile(path: string): Promise<Response | null> {
+      const res = await f(`${base}/api/v1/job-files/${path.split("/").map(encodeURIComponent).join("/")}`, {
+        redirect: "manual",
+        headers: { authorization: `Bearer ${opts.apiKey}`, ...(opts.bypassToken ? { "x-vercel-protection-bypass": opts.bypassToken } : {}) },
+        cache: "no-store",
+      });
+      if (res.status === 404) return null;
+      if (!res.ok || !res.body) throw new AdministrationError(res.status, "", `Administration GET /job-files failed (${res.status})`);
+      const headers = new Headers({ "x-content-type-options": "nosniff", "content-disposition": "inline", "cache-control": "private, max-age=300" });
+      for (const h of ["content-type", "content-length"]) { const v = res.headers.get(h); if (v) headers.set(h, v); }
+      return new Response(res.body, { headers });
+    },
+
+    /** Overtime and banked TOIL on people's days, and who may claim paid overtime. */
+    async hours(actor: string, from: string, to: string): Promise<{ items: DayExtra[]; eligible: string[] }> {
+      const r = await call<{ items: (Omit<DayExtra, "kind"> & { kind: string })[]; eligible?: string[] }>(`/hours?${new URLSearchParams({ from, to })}`, { actor });
+      return {
+        items: r.items.filter((i): i is DayExtra => i.kind === "overtime" || i.kind === "toil_accrued"),
+        eligible: r.eligible ?? [],
+      };
+    },
+    recordHours(actor: string, staffId: string, date: string, kind: "overtime" | "toil_accrued", hours: number, notes = ""): Promise<void> {
+      return call("/hours", { method: "POST", body: JSON.stringify({ staffId, date, kind, hours, notes }), actor });
+    },
+    /** The day's overtime or banked TOIL, gone ("not extra after all"). */
+    clearHours(actor: string, staffId: string, date: string): Promise<void> {
+      return call(`/hours?${new URLSearchParams({ staffId, date })}`, { method: "DELETE", actor });
     },
 
     /** Add someone to this tool's team who may never sign in. `actor` is the

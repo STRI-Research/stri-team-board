@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
-  DndContext, PointerSensor, KeyboardSensor, useDraggable, useDroppable, useSensor, useSensors,
-  type DragEndEvent,
+  DndContext, PointerSensor, KeyboardSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors,
+  type CollisionDetection, type DragEndEvent,
 } from "@dnd-kit/core";
 import { dayLabel, isWeekend, today, type ViewMode } from "../dates";
 import {
@@ -11,9 +11,19 @@ import {
 } from "../layout";
 import type { AwaySource, JobStore } from "../store";
 import type { AwayMap, AwayState, BoardJob, BoardPerson, JobPatch, JobTemplateOption, MarkAway, NewJob, Team } from "../types";
+import {
+  EXTRA_LABEL, QUADRANT_META, changesForDrop, extraHoursOn, fmtHours, sundayOf,
+  type DayExtra, type HoursView, type PlanItem, type TodoDay,
+} from "../extras";
+import type { BoardExtras } from "../extras-client";
 import { useBoard } from "./use-board";
 import { JobPanel, type PanelTarget } from "./JobPanel";
 import { AwayDialog } from "./AwayDialog";
+import { WeekPlan, quadrantOf } from "./WeekPlan";
+import { OverduePanel } from "./OverduePanel";
+import { TodosDialog } from "./TodosDialog";
+import { DayHoursPanel } from "./DayHoursPanel";
+import { Attachments } from "./Attachments";
 
 export interface TeamBoardProps {
   team: Team;
@@ -48,15 +58,41 @@ export interface TeamBoardProps {
   mode?: ViewMode;
   /** Extra controls at the right of the toolbar. */
   actions?: ReactNode;
+
+  // ── The old Planner board's extras (v0.7.0) ────────────────────────────
+  /** The week plan, to-dos, jobs left undone, attachments and overtime / TOIL,
+   *  through the tool's routes (`httpBoardExtras()` over `boardExtrasRoute`).
+   *  Leave it out and the board is as before. */
+  extras?: BoardExtras;
+  /** The signed-in person's Administration id. */
+  me?: string | null;
+  /** May change the team's week plan. Leave it out and Research
+   *  Administration says (its Team Admins, and those who administer everyone). */
+  canPlan?: boolean;
+  /** May change this person's to-dos and record their extra hours. Defaults
+   *  to `canMarkAway`. */
+  canActFor?: (personId: string) => boolean;
+  /** Categories offered for a to-do. Defaults to the standard jobs' categories. */
+  todoCategories?: string[];
+  /** Anything to draw in a day's header (Grounds: the weather). */
+  dayHeader?: (day: string) => ReactNode;
 }
 
 const AWAY_LABEL: Record<AwayState, string> = { away: "Away", remote: "WFH", offsite: "Off-site" };
 
+/** Drop where the pointer is (a wide card would otherwise land on the cell it mostly covers); by keyboard, where the card is. */
+const underPointer: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  return hits.length ? hits : rectIntersection(args);
+};
+const PLAN_OPEN_KEY = (team: string) => `stri-board-plan-open:${team}`;
+
 export function TeamBoard(props: TeamBoardProps) {
-  const { team, people, store, awaySource, readOnly = false, canEditRow = () => true, templates, jobExtras, crowdedAt = 4, actions } = props;
+  const { team, people, store, awaySource, readOnly = false, canEditRow = () => true, templates, jobExtras, crowdedAt = 4, actions, extras } = props;
   const board = useBoard(team, store, { mode: props.mode });
   const layout = useMemo(() => buildBoard(team, people, board.jobs, board.days), [team, people, board.jobs, board.days]);
   const [panel, setPanel] = useState<PanelTarget | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const now = today();
 
   // ── Who is away ────────────────────────────────────────────────────────
@@ -77,11 +113,75 @@ export function TeamBoard(props: TeamBoardProps) {
   const away = awaySource ? loadedAway : props.away;
 
   const canMarkAway = props.canMarkAway ?? ((rowId: string) => !readOnly && canEditRow(rowId));
+  const canActFor = props.canActFor ?? canMarkAway;
   const marking = !!awaySource?.mark;
   /** The people the signed-in person may mark away. */
   const markable = layout.rows.filter((r) => !r.planned && canMarkAway(r.id));
   const [menu, setMenu] = useState<{ x: number; y: number; rowId: string; name: string; day: string } | null>(null);
   const [awayFor, setAwayFor] = useState<{ personId: string; date: string } | null>(null);
+
+  // ── The extras: week plan, to-dos, overtime / TOIL, jobs left undone ───
+  const personIds = useMemo(() => layout.rows.filter((r) => !r.planned).map((r) => r.id), [layout.rows]);
+  const idsKey = personIds.join(",");
+  const [plan, setPlan] = useState<PlanItem[]>([]);
+  const [planLoading, setPlanLoading] = useState(!!extras);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [planAllowed, setPlanAllowed] = useState(false);
+  useEffect(() => { try { setPlanOpen(window.localStorage.getItem(PLAN_OPEN_KEY(team)) === "1"); } catch { /* private mode */ } }, [team]);
+  const togglePlan = () => setPlanOpen((o) => { try { window.localStorage.setItem(PLAN_OPEN_KEY(team), o ? "0" : "1"); } catch { /* */ } return !o; });
+  const loadPlan = useCallback(async () => {
+    if (!extras) return;
+    try { const r = await extras.plan(); setPlan(r.items); setPlanAllowed(r.canPlan); setPlanError(null); } catch (e) { setPlanError(e instanceof Error ? e.message : String(e)); } finally { setPlanLoading(false); }
+  }, [extras]);
+  useEffect(() => { void loadPlan(); }, [loadPlan]);
+
+  const [todoDays, setTodoDays] = useState<TodoDay[]>([]);
+  const [todoReload, setTodoReload] = useState(0);
+  useEffect(() => {
+    if (!extras) return;
+    let gone = false;
+    extras.todoDays(idsKey ? idsKey.split(",") : [], from, to).then((t) => { if (!gone) setTodoDays(t); }).catch(() => { if (!gone) setTodoDays([]); });
+    return () => { gone = true; };
+  }, [extras, idsKey, from, to, todoReload]);
+  const todosByCell = useMemo(() => {
+    const m = new Map<string, TodoDay[]>();
+    for (const t of todoDays) { const k = cellId(t.staffId, t.dueDate); m.set(k, [...(m.get(k) ?? []), t]); }
+    return m;
+  }, [todoDays]);
+
+  const [hours, setHours] = useState<HoursView>({ items: [], eligible: [] });
+  const [hoursReload, setHoursReload] = useState(0);
+  useEffect(() => {
+    if (!extras) return;
+    let gone = false;
+    extras.hours(from, to).then((h) => { if (!gone) setHours(h); }).catch(() => { if (!gone) setHours({ items: [], eligible: [] }); });
+    return () => { gone = true; };
+  }, [extras, from, to, hoursReload]);
+  const extraByCell = useMemo(() => new Map(hours.items.map((h) => [cellId(h.staffId, h.date), h])), [hours.items]);
+
+  const [overdueCount, setOverdueCount] = useState(0);
+  const [overdueOpen, setOverdueOpen] = useState(false);
+  useEffect(() => {
+    if (!extras) return;
+    let gone = false;
+    extras.overdue(false).then((o) => { if (!gone) setOverdueCount(o.overdue.filter((x) => !x.reason).length); }).catch(() => {});
+    return () => { gone = true; };
+  }, [extras, board.jobs]);
+
+  const [todosFor, setTodosFor] = useState<{ id: string; name: string } | null>(null);
+  const [hoursFor, setHoursFor] = useState<{ row: BoardRow; day: string; total: number; dayOff: boolean; x: number; y: number } | null>(null);
+  const todoCategories = useMemo(
+    () => props.todoCategories ?? [...new Set((templates ?? []).map((t) => t.category).filter((c): c is string => !!c))].sort(),
+    [props.todoCategories, templates],
+  );
+
+  async function tick(t: TodoDay) {
+    if (!extras) return;
+    setTodoDays((all) => all.map((x) => (x.todoId === t.todoId && x.dueDate === t.dueDate ? { ...x, done: !t.done } : x)));
+    try { await extras.tickTodo(t.todoId, t.dueDate, !t.done); } catch (e) { setNotice(e instanceof Error ? e.message : String(e)); }
+    setTodoReload((n) => n + 1);
+  }
 
   function openMenu(e: ReactMouseEvent, row: BoardRow, day: string) {
     if (row.planned || !awaySource || !canMarkAway(row.id) || !(awaySource.mark || awaySource.clear)) return;
@@ -93,6 +193,7 @@ export function TeamBoard(props: TeamBoardProps) {
     await awaySource.mark(input); // a refusal is shown in the dialog
     setAwayError(null);
     reloadAway();
+    setHoursReload((n) => n + 1);
     return true;
   }
   async function clearAway(personId: string, date: string) {
@@ -113,17 +214,54 @@ export function TeamBoard(props: TeamBoardProps) {
   // The toolbar's New job: onto planned work if this person may, else their own row.
   const newRow = canEditRow(PLANNED_ROW) ? null : layout.rows.find((r) => !r.planned && canEditRow(r.id))?.id ?? null;
   const canAdd = !readOnly && (canEditRow(PLANNED_ROW) || newRow !== null);
+  const canPlan = !!extras && !readOnly && (props.canPlan ?? planAllowed);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor),
   );
 
-  function onDragEnd(e: DragEndEvent) {
+  async function onDragEnd(e: DragEndEvent) {
     if (readOnly || !e.over) return;
+    const overId = String(e.over.id);
+    const item = e.active.data.current?.plan as PlanItem | undefined;
     const job = e.active.data.current?.job as BoardJob | undefined;
-    const patch = dropPatch(String(e.over.id));
-    if (!job || !patch) return;
+    const quadrant = quadrantOf(overId);
+    if (item && extras) {
+      try {
+        if (quadrant) {
+          const patch = changesForDrop(item, quadrant, now);
+          if (Object.keys(patch).length) { setPlan((l) => l.map((i) => (i.id === item.id ? { ...i, ...patch } as PlanItem : i))); await extras.changePlan(item.id, patch); }
+        } else {
+          const target = dropPatch(overId);
+          if (!target) return;
+          setPlan((l) => l.filter((i) => i.id !== item.id));
+          await extras.schedulePlan(item.id, target.assigneeId ?? null, target.date!);
+          void board.refresh();
+        }
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : "Couldn't schedule that. Try again.");
+      }
+      void loadPlan();
+      return;
+    }
+    if (!job) return;
+    if (quadrant) {
+      // A job put back in the plan: still-needed work, ranked by the column.
+      if (!extras || !canPlan || !isOwn(job, team)) return;
+      const meta = QUADRANT_META[quadrant];
+      try {
+        await extras.planFromJob(job.id, { importance: meta.importance, neededBy: meta.timeCritical ? sundayOf(now) : null });
+        setNotice(job.status === "Completed" ? `Copied "${job.label}" into the week plan.` : `Moved "${job.label}" back to the week plan.`);
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : String(err));
+      }
+      void board.refresh();
+      void loadPlan();
+      return;
+    }
+    const patch = dropPatch(overId);
+    if (!patch) return;
     // Another team's job is changed in that team's app.
     if (!isOwn(job, team)) return;
     if (!canEditRow(patch.assigneeId ?? PLANNED_ROW)) return;
@@ -137,6 +275,7 @@ export function TeamBoard(props: TeamBoardProps) {
   }
 
   const cols = `minmax(11rem, 14rem) repeat(${board.days.length}, minmax(${board.mode === "month" ? "4.5rem" : "8rem"}, 1fr))`;
+  const memberRows = layout.rows.filter((r) => !r.planned && !r.guest);
 
   return (
     <div className="tb" data-team={team} data-readonly={readOnly || undefined}>
@@ -161,13 +300,29 @@ export function TeamBoard(props: TeamBoardProps) {
         {marking && markable.length > 0 && (
           <button type="button" onClick={() => setAwayFor({ personId: markable[0].id, date: now })}>Mark away</button>
         )}
+        {extras && !readOnly && (
+          <button type="button" className="tb-undone" data-some={overdueCount > 0 || undefined} onClick={() => setOverdueOpen(true)}
+            title="Jobs past their day and not done">
+            Left undone{overdueCount > 0 && <span className="tb-count">{overdueCount}</span>}
+          </button>
+        )}
         <span className="tb-spacer" />
         {actions}
       </div>
       {board.error && <div className="tb-error" role="alert">{board.error}</div>}
       {awayError && <div className="tb-error" role="alert">{awayError}</div>}
+      {notice && (
+        <div className="tb-notice" role="status">
+          {notice} <button type="button" className="tbp-link" onClick={() => setNotice(null)} aria-label="Dismiss">×</button>
+        </div>
+      )}
 
-      <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+      <DndContext sensors={sensors} collisionDetection={underPointer} onDragEnd={(e) => void onDragEnd(e)}>
+        {extras && (
+          <WeekPlan team={team} extras={extras} items={plan} loading={planLoading} error={planError} today={now} canPlan={canPlan}
+            people={memberRows.map((r) => ({ id: r.id, name: r.name }))} templates={templates}
+            open={planOpen} onToggle={togglePlan} onChanged={() => { void loadPlan(); void board.refresh(); }} onError={setNotice} />
+        )}
         <div className="tb-scroll">
           <div className="tb-grid" style={{ gridTemplateColumns: cols }} aria-busy={board.loading} data-compact={board.mode === "month" || undefined}>
             <div className="tb-corner" />
@@ -176,33 +331,49 @@ export function TeamBoard(props: TeamBoardProps) {
               return (
                 <div key={d} className="tb-day" data-weekend={isWeekend(d) || undefined} data-today={d === now || undefined}>
                   <span className="tb-weekday">{l.weekday}</span> <b>{l.day}</b> <span className="tb-month">{l.month}</span>
+                  {props.dayHeader?.(d)}
                 </div>
               );
             })}
 
-            {layout.rows.map((row) => (
-              <Row key={row.id} row={row}>
-                {board.days.map((d) => {
-                  const key = cellId(row.id, d);
-                  const jobs = layout.cells.get(key) ?? [];
-                  const editable = !readOnly && canEditRow(row.id);
-                  return (
-                    <Cell
-                      key={key} id={key} jobs={jobs} day={d} now={now}
-                      away={row.planned ? undefined : away?.get(key)}
-                      crowded={jobs.length >= crowdedAt}
-                      editable={editable}
-                      draggable={!readOnly}
-                      compact={board.mode === "month"}
-                      team={team}
-                      onStartAdd={() => startNew(row.planned ? null : row.id, d)}
-                      onJobClick={openJob}
-                      onContextMenu={(e) => openMenu(e, row, d)}
-                    />
-                  );
-                })}
-              </Row>
-            ))}
+            {layout.rows.map((row) => {
+              const open = todoDays.filter((t) => t.staffId === row.id && !t.done).length;
+              return (
+                <Row key={row.id} row={row}
+                  todos={extras && !row.planned && !row.guest ? { open, onOpen: () => setTodosFor({ id: row.id, name: row.name }) } : undefined}>
+                  {board.days.map((d) => {
+                    const key = cellId(row.id, d);
+                    const jobs = layout.cells.get(key) ?? [];
+                    const editable = !readOnly && canEditRow(row.id);
+                    const awayState = row.planned ? undefined : away?.get(key);
+                    const total = cellHours(jobs);
+                    const dayOff = awayState === "away";
+                    const person = !row.planned;
+                    const canRecord = !!extras && person && !readOnly && canActFor(row.id);
+                    return (
+                      <Cell
+                        key={key} id={key} jobs={jobs} day={d} now={now}
+                        away={awayState}
+                        crowded={jobs.length >= crowdedAt}
+                        editable={editable}
+                        draggable={!readOnly}
+                        compact={board.mode === "month"}
+                        team={team}
+                        person={person}
+                        todos={extras && person ? todosByCell.get(key) : undefined}
+                        onTick={tick}
+                        extra={extras && person ? extraByCell.get(key) ?? null : null}
+                        extraHours={canRecord ? extraHoursOn(total, d, dayOff) : 0}
+                        onHours={canRecord ? (ev) => setHoursFor({ row, day: d, total, dayOff, x: ev.clientX, y: ev.clientY }) : undefined}
+                        onStartAdd={() => startNew(row.planned ? null : row.id, d)}
+                        onJobClick={openJob}
+                        onContextMenu={(e) => openMenu(e, row, d)}
+                      />
+                    );
+                  })}
+                </Row>
+              );
+            })}
           </div>
         </div>
 
@@ -260,22 +431,55 @@ export function TeamBoard(props: TeamBoardProps) {
           canEditRow={canEditRow}
           canDelete={!!store.remove}
           extras={panel.kind === "edit" ? jobExtras?.(panel.job) : undefined}
+          below={panel.kind === "edit" && extras ? (
+            <Attachments extras={extras} jobId={panel.job.id}
+              canChange={!readOnly && isOwn(panel.job, team) && canEditRow(panel.job.assigneeId ?? PLANNED_ROW)} />
+          ) : undefined}
           onSave={(input) => savePanel(panel, input)}
           onDelete={panel.kind === "edit" ? () => board.remove(panel.job.id) : undefined}
           onClose={() => setPanel(null)}
         />
       )}
+
+      {overdueOpen && extras && (
+        <OverduePanel extras={extras} canPlan={canPlan}
+          complete={(job, h, notes) => board.update(job.id, { status: "Completed", hours: h, notes, completedViaRescue: true })}
+          remove={(job) => board.remove(job.id)}
+          onCount={setOverdueCount}
+          onChanged={() => { void board.refresh(); void loadPlan(); }}
+          onClose={() => setOverdueOpen(false)} />
+      )}
+
+      {todosFor && extras && (
+        <TodosDialog extras={extras} personId={todosFor.id} name={todosFor.name} canManage={!readOnly && canActFor(todosFor.id)}
+          categories={todoCategories} onChanged={() => setTodoReload((n) => n + 1)} onClose={() => setTodosFor(null)} />
+      )}
+
+      {hoursFor && extras && (
+        <DayHoursPanel name={hoursFor.row.name} date={hoursFor.day} dayTotal={hoursFor.total} dayOff={hoursFor.dayOff}
+          entry={extraByCell.get(cellId(hoursFor.row.id, hoursFor.day)) ?? null}
+          overtimeEligible={hours.eligible.includes(hoursFor.row.id)}
+          anchor={{ x: hoursFor.x, y: hoursFor.y }}
+          onSave={async (kind, h, notes) => { await extras.recordHours(hoursFor.row.id, hoursFor.day, kind, h, notes); setHoursReload((n) => n + 1); }}
+          onClear={async () => { await extras.clearHours(hoursFor.row.id, hoursFor.day); setHoursReload((n) => n + 1); }}
+          onClose={() => setHoursFor(null)} />
+      )}
     </div>
   );
 }
 
-function Row({ row, children }: { row: BoardRow; children: ReactNode }) {
+function Row({ row, todos, children }: { row: BoardRow; todos?: { open: number; onOpen(): void }; children: ReactNode }) {
   return (
     <>
       <div className="tb-person" data-planned={row.planned || undefined} data-guest={row.guest || undefined}>
         <span className="tb-name">{row.name}</span>
         {row.teamAdmin && <span className="tb-badge" title="Team Admin">TA</span>}
         {row.guest && <span className="tb-badge tb-badge-guest" title="Not on this team; holds one of its jobs">Guest</span>}
+        {todos && (
+          <button type="button" className="tb-todo-btn" onClick={todos.onOpen} title="Personal to-dos" aria-label={`${row.name}'s to-dos`}>
+            📋{todos.open > 0 && <span className="tb-count">{todos.open}</span>}
+          </button>
+        )}
       </div>
       {children}
     </>
@@ -294,14 +498,31 @@ interface CellProps {
   compact: boolean;
   /** The board's team: other teams' jobs show read-only. */
   team: Team;
+  /** A person's row (not the team's planned work). */
+  person: boolean;
+  todos?: TodoDay[];
+  onTick(t: TodoDay): void;
+  /** Overtime or TOIL recorded on this day. */
+  extra: DayExtra | null;
+  /** Hours past the day's expectation, when the signed-in person may record them. */
+  extraHours: number;
+  onHours?: (e: ReactMouseEvent) => void;
   onStartAdd(): void;
   onJobClick?: (job: BoardJob) => void;
   onContextMenu?: (e: ReactMouseEvent) => void;
 }
 
+/** A past day's look, as the Planner's: done (all completed, a full day) or not. */
+function pastState(jobs: BoardJob[], day: string, now: string, away?: AwayState): "done" | "short" | undefined {
+  if (day >= now || !jobs.length || away === "away") return undefined;
+  const allDone = jobs.every((j) => j.status === "Completed" || j.status === "Cancelled");
+  return allDone && cellHours(jobs) >= STANDARD_DAY_HOURS ? "done" : "short";
+}
+
 function Cell(p: CellProps) {
   const { setNodeRef, isOver } = useDroppable({ id: p.id, disabled: !p.editable });
   const hours = cellHours(p.jobs);
+  const past = p.person ? pastState(p.jobs, p.day, p.now, p.away) : undefined;
   return (
     <div
       ref={setNodeRef}
@@ -311,6 +532,7 @@ function Cell(p: CellProps) {
       data-away={p.away}
       data-crowded={p.crowded || undefined}
       data-locked={!p.editable || undefined}
+      data-past={past}
       onDoubleClick={() => p.editable && p.onStartAdd()}
       onContextMenu={p.onContextMenu}
       title={p.editable ? "Double-click to add a job" : "You can't change this row"}
@@ -319,8 +541,24 @@ function Cell(p: CellProps) {
       {p.jobs.map((j) => (
         <Card key={j.id} job={j} now={p.now} team={p.team} draggable={p.draggable && p.editable && isOwn(j, p.team)} compact={p.compact} onClick={p.onJobClick} />
       ))}
+      {p.todos?.map((t) => (
+        <button key={t.todoId} type="button" className="tb-todo" data-done={t.done || undefined}
+          title={`${t.category}: click to ${t.done ? "un-tick" : "mark done"}`}
+          onClick={(e) => { e.stopPropagation(); p.onTick(t); }} onDoubleClick={(e) => e.stopPropagation()}>
+          {t.done ? "✓" : "○"} {t.title}
+        </button>
+      ))}
+      {!p.compact && (p.extra || p.extraHours > 0) && (
+        <button type="button" className="tb-extra" data-kind={p.extra?.kind ?? "suggest"} disabled={!p.onHours}
+          title={p.extra ? `${EXTRA_LABEL[p.extra.kind]}: ${fmtHours(p.extra.hours)}${p.extra.notes ? `: ${p.extra.notes}` : ""}` : `${fmtHours(p.extraHours)} beyond the standard day: record as overtime or TOIL`}
+          onClick={(e) => { e.stopPropagation(); p.onHours?.(e); }} onDoubleClick={(e) => e.stopPropagation()}>
+          {p.extra ? `${p.extra.kind === "overtime" ? "OT" : "TOIL"} ${fmtHours(p.extra.hours)}` : `+${fmtHours(p.extraHours)}`}
+        </button>
+      )}
       {hours > 0 && !p.compact && (
-        <span className="tb-hours" data-over={hours > STANDARD_DAY_HOURS || undefined}>{fmtHours(hours)}</span>
+        <span className="tb-hours" data-over={hours > STANDARD_DAY_HOURS || undefined} data-full={hours === STANDARD_DAY_HOURS || undefined}>
+          {p.person ? `${fmtHours(hours).slice(0, -1)}/${STANDARD_DAY_HOURS}h` : fmtHours(hours)}
+        </span>
       )}
     </div>
   );
@@ -349,8 +587,4 @@ function Card({ job, now, team, draggable, compact, onClick }: { job: BoardJob; 
       {job.notes && !compact && <div className="tb-card-notes">{job.notes}</div>}
     </div>
   );
-}
-
-function fmtHours(h: number): string {
-  return `${Number.isInteger(h) ? h : h.toFixed(1)}h`;
 }
