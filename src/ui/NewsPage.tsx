@@ -8,10 +8,13 @@ export interface NewsPageProps {
   initial: NewsDay;
   /** Another day's notes (through this app's server, as the person). */
   loadDay: (date: string) => Promise<NewsDay>;
-  /** Post a note as the person. Throw an Error whose message says why not. */
-  post: (input: { body: string; kind: NewsKind; date: string }) => Promise<void>;
-  /** Delete one of the person's own notes. */
-  remove: (id: string) => Promise<void>;
+  /** Post a note as the person. Throw an Error whose message says why not. Leave it out (v0.10.0:
+   *  every team app but Administration) and the page only reads: notes are posted in Administration. */
+  post?: (input: { body: string; kind: NewsKind; date: string }) => Promise<void>;
+  /** Delete one of the person's own notes. Left out with `post`. */
+  remove?: (id: string) => Promise<void>;
+  /** Administration's news page, offered when `post` is left out. */
+  postHref?: string;
   /** Put the person's emoji on a note, or take it off; returns the note. */
   react: (id: string, emoji: string) => Promise<NewsNote>;
   /** One to three notes from a dictation (Administration's AI); offered when the day says `ai`. */
@@ -32,7 +35,7 @@ type Recognition = { lang: string; continuous: boolean; interimResults: boolean;
  * note for today or a later day (typed, dictated, or drafted by AI), react,
  * and delete your own. Standing announcements are kept in Administration.
  */
-export function NewsPage({ initial, loadDay, post, remove, react, suggest }: NewsPageProps) {
+export function NewsPage({ initial, loadDay, post, remove, react, suggest, postHref }: NewsPageProps) {
   const today = londonToday();
   const [day, setDay] = useState(initial);
   const [loading, setLoading] = useState(false);
@@ -83,7 +86,7 @@ export function NewsPage({ initial, loadDay, post, remove, react, suggest }: New
   const close = () => { setOpen(false); setBody(""); setIdeas(null); setKind("news"); setForDate(day.date); };
 
   const send = (texts: string[]) => doing(async () => {
-    for (const t of texts.filter((x) => x.trim())) await post({ body: t.trim(), kind, date: forDate });
+    for (const t of texts.filter((x) => x.trim())) await post!({ body: t.trim(), kind, date: forDate });
     close();
     await go(day.date);
   }, texts.length > 1 ? `Posted ${texts.length} notes.` : "Posted.");
@@ -130,6 +133,7 @@ export function NewsPage({ initial, loadDay, post, remove, react, suggest }: New
         {day.date !== today && <button type="button" className="tbw-link" onClick={() => go(today)}>Back to today</button>}
       </div>
 
+      {post ? (
       <div className="tbw-card">
         {!open ? (
           <button type="button" className="tbw-open" onClick={() => { setForDate(day.date < today ? today : day.date); setOpen(true); }}>+ Post a note for today or a later day</button>
@@ -158,7 +162,7 @@ export function NewsPage({ initial, loadDay, post, remove, react, suggest }: New
                     <textarea rows={2} value={t} aria-label={`Suggestion ${i + 1}`} onChange={(e) => setIdeas(ideas.map((v, j) => (j === i ? e.target.value : v)))} />
                     <span>
                       <button type="button" className="tbw-link" disabled={busy || !t.trim()} onClick={() => doing(async () => {
-                        await post({ body: t.trim(), kind, date: forDate });
+                        await post!({ body: t.trim(), kind, date: forDate });
                         setIdeas((xs) => xs && xs.filter((_, j) => j !== i));
                         await go(day.date);
                       }, "Posted.")}>Post</button>
@@ -176,6 +180,11 @@ export function NewsPage({ initial, loadDay, post, remove, react, suggest }: New
         )}
         {said && <p className={said.ok ? "tbw-ok" : "tbw-bad"} role="status">{said.text}</p>}
       </div>
+      ) : (
+        <p className="tbw-card tbw-readonly">
+          News and H&amp;S are posted in Administration.{postHref && <> <a className="tbw-link" href={postHref} target="_blank" rel="noopener">Post one there</a></>}
+        </p>
+      )}
 
       <div className="tbw-card" aria-busy={loading || undefined}>
         <p className="tbw-eyebrow">{day.notes.length === 1 ? "1 note" : `${day.notes.length} notes`}</p>
@@ -187,7 +196,7 @@ export function NewsPage({ initial, loadDay, post, remove, react, suggest }: New
                 <p className="tbw-body">{n.body}</p>
                 <p className="tbw-meta">
                   {n.author ?? "Administration"} · {time(n.createdAt)}
-                  {n.mine && <> · <button type="button" className="tbw-link tbw-del" disabled={busy}
+                  {n.mine && remove && <> · <button type="button" className="tbw-link tbw-del" disabled={busy}
                     onClick={() => { if (confirm("Delete your note?")) void doing(async () => { await remove(n.id); await go(day.date); }, "Deleted."); }}>Delete</button></>}
                 </p>
                 <div className="tbw-reacts">

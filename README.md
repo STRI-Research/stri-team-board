@@ -222,3 +222,10 @@ Another app can link straight to a job on a team's board, for example a trial's 
 - Pass `start` (the job's day) and `openJobId`. The board opens on that day and opens the job's panel once it has loaded.
 - If the job isn't on the board's days (moved or deleted since the link was made), the board says so.
 - The tool reads both from its page address, for example Grounds' `/planner?job=<id>&date=<YYYY-MM-DD>`.
+
+## News and H&S are posted only in Administration (v0.10.0)
+
+Sam, 11 Dec 2026: only Administration posts news and H&S notes. Every other team's app reads them and reacts.
+
+- Leave out `post` and `remove` and `NewsPage` only reads. It says notes are posted in Administration, with a link when `postHref` is given.
+- Administration's API refuses posts, deletes and AI drafts from the other apps' keys too.
