@@ -225,7 +225,7 @@ Another app can link straight to a job on a team's board, for example a trial's 
 
 ## News and H&S are posted only in Administration (v0.10.0)
 
-Sam, 11 Dec 2026: only Administration posts news and H&S notes. Every other team's app reads them and reacts.
+Sam, 10 Dec 2026: only Administration posts news and H&S notes. Every other team's app reads them and reacts.
 
 - Leave out `post` and `remove` and `NewsPage` only reads. It says notes are posted in Administration, with a link when `postHref` is given.
 - Administration's API refuses posts, deletes and AI drafts from the other apps' keys too.
