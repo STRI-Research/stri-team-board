@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
   DndContext, PointerSensor, KeyboardSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent,
@@ -83,6 +83,13 @@ export interface TeamBoardProps {
   // ── v0.8.0 ─────────────────────────────────────────────────────────────
   /** The tool's own fields in the job panel, saved with the job (Grounds: plots, trials, venue). */
   jobFields?: JobFields;
+
+  // ── v0.9.0 ─────────────────────────────────────────────────────────────
+  /** The day the board opens on (a link to a job: the job's day). Defaults to today. */
+  start?: string;
+  /** A job to open once it is in view: a link from another app, such as a trial's jobs in
+   *  Research Trials. Pass `start` as the job's day so it is loaded. */
+  openJobId?: string;
 }
 
 /** Copied, ready to paste (the Planner's right-click clipboard). */
@@ -101,7 +108,7 @@ const PALETTE_KEY = (team: string) => `stri-board-palette:${team}`;
 
 export function TeamBoard(props: TeamBoardProps) {
   const { team, people, store, awaySource, readOnly = false, canEditRow = () => true, templates, jobExtras, crowdedAt = 4, actions, extras } = props;
-  const board = useBoard(team, store, { mode: props.mode });
+  const board = useBoard(team, store, { mode: props.mode, start: props.start });
   // The viewer's own order of the team's people, kept in this browser (the Planner's "your order").
   const [order, setOrder] = useState<string[]>([]);
   useEffect(() => { try { setOrder(JSON.parse(window.localStorage.getItem(ORDER_KEY(team)) ?? "[]")); } catch { setOrder([]); } }, [team]);
@@ -271,6 +278,17 @@ export function TeamBoard(props: TeamBoardProps) {
   }
 
   const openJob = props.onJobClick ?? ((job: BoardJob) => setPanel({ kind: "edit", job }));
+  // A link to one job (v0.9.0): open it when the board has loaded its day, once.
+  const linked = useRef<string | null>(null);
+  useEffect(() => {
+    const id = props.openJobId;
+    if (!id || linked.current === id || board.loading) return;
+    linked.current = id;
+    const job = board.jobs.find((j) => j.id === id);
+    if (job) openJob(job);
+    else setNotice("The linked job isn't on this board's days. It may have been moved or deleted.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.openJobId, board.loading, board.jobs]);
   const startNew = (rowId: string | null, day: string | null) => {
     if (props.onCreate) props.onCreate(rowId, day ?? now);
     else setPanel({ kind: "new", assigneeId: rowId, date: day });

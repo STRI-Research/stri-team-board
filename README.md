@@ -214,3 +214,11 @@ npm install
 npm test          # layout rules, dates, store, Administration client
 npm run typecheck
 ```
+
+## A link to one job (v0.9.0)
+
+Another app can link straight to a job on a team's board, for example a trial's Grounds jobs listed in Research Trials.
+
+- Pass `start` (the job's day) and `openJobId`. The board opens on that day and opens the job's panel once it has loaded.
+- If the job isn't on the board's days (moved or deleted since the link was made), the board says so.
+- The tool reads both from its page address, for example Grounds' `/planner?job=<id>&date=<YYYY-MM-DD>`.
