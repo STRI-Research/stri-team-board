@@ -5,6 +5,7 @@ import { PLANNED_ROW, STANDARD_DAY_HOURS, type BoardRow } from "../layout";
 import type { BoardJob, JobPatch, JobStatus, JobTemplateOption, NewJob } from "../types";
 import type { BoardExtras } from "../extras-client";
 import { Dictate } from "./Dictate";
+import { useMovable } from "./movable";
 
 /**
  * One job, opened from the board, or a new one: the Planner's JobDrawer and
@@ -62,6 +63,8 @@ export interface JobPanelProps {
   onClose(): void;
   /** Above the form: the add window's Job / Time away tabs (v0.12.0). */
   tabs?: ReactNode;
+  /** Move the window by its title bar (v0.13.0). */
+  movable?: boolean;
 }
 
 const STATUSES: JobStatus[] = ["Scheduled", "In Progress", "Completed", "Cancelled"];
@@ -154,6 +157,7 @@ export function JobPanel(p: JobPanelProps) {
   const savedNotes = useRef(start.notes);
   const first = useRef<HTMLSelectElement | HTMLInputElement | null>(null);
   const isNew = p.target.kind === "new";
+  const mv = useMovable(!!p.movable);
   const locked = p.readOnly;
 
   useEffect(() => { setForm(start); setProblem(null); savedNotes.current = start.notes; }, [start]);
@@ -270,8 +274,8 @@ export function JobPanel(p: JobPanelProps) {
 
   return (
     <div className="tb-panel-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) p.onClose(); }}>
-      <form className="tb-panel" role="dialog" aria-modal="true" aria-label={title} onSubmit={save}>
-        <header className="tb-panel-head">
+      <form ref={mv.ref} style={mv.style} className="tb-panel" role="dialog" aria-modal="true" aria-label={title} onSubmit={save}>
+        <header className="tb-panel-head" {...mv.handle}>
           <h2>{title}</h2>
           {!isNew && (p.target as { job: BoardJob }).job.completedViaRescue && (
             <span className="tb-panel-status tb-rescued" title="Marked complete after the fact, from the jobs left undone">Rescued</span>

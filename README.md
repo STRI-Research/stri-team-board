@@ -244,3 +244,10 @@ Sam, 17 Dec 2026, for the Consulting Planner. All three are off unless an app as
 - `singleClick`: one click on a day's empty space adds a job. Cards, to-dos and hours still open their own thing.
 - `awayWithJobs`: the add window has Job and Time away tabs for the same person and day, and the toolbar's Mark away button goes. Right-clicking a day still offers it.
 - `awayNote`: the away form's line about who sees the reason, in the app's own words.
+
+## Windows you can move (v0.13.0)
+
+Sam, 17 Dec 2026: "make the window draggable like the job allocator" (stri-planning's striux-ui branch). Off unless an app asks for it.
+
+- `movable`: the job and away windows move by their title bar. They stay on screen, and the next window opens where the last was left (kept in the browser).
+- Double-click the title bar to put the window back where it started.

@@ -94,6 +94,8 @@ export interface TeamBoardProps {
   awayWithJobs?: boolean;
   /** What the away form says about who sees the reason (v0.12.0). Default: Research Administration's wording. */
   awayNote?: ReactNode;
+  /** The job and away windows move by their title bar, and stay where they were left (v0.13.0). */
+  movable?: boolean;
   /** A job to open once it is in view: a link from another app, such as a trial's jobs in
    *  Research Trials. Pass `start` as the job's day so it is loaded. */
   openJobId?: string;
@@ -606,6 +608,7 @@ export function TeamBoard(props: TeamBoardProps) {
           onClose={() => setAwayFor(null)}
           tabs={addTabs("away", awayFor.personId, awayFor.date)}
           note={props.awayNote}
+          movable={!!props.movable}
         />
       )}
 
@@ -632,6 +635,7 @@ export function TeamBoard(props: TeamBoardProps) {
           onDelete={panel.kind === "edit" ? () => board.remove(panel.job.id) : undefined}
           onClose={() => { setPanel(null); void board.refresh(); }}
           tabs={panel.kind === "new" ? addTabs("job", panel.assigneeId, panel.date) : undefined}
+          movable={!!props.movable}
         />
       )}
 

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { addDays, isWeekend } from "../dates";
 import { STANDARD_DAY_HOURS } from "../layout";
+import { useMovable } from "./movable";
 import type { AwaySource } from "../store";
 import { AWAY_REASONS, AWAY_REASON_LABELS, type AwayReason, type MarkAway } from "../types";
 
@@ -26,13 +27,16 @@ export interface AwayDialogProps {
   tabs?: ReactNode;
   /** Who sees the reason, in the app's own words. */
   note?: ReactNode;
+  /** Move the window by its title bar (v0.13.0). */
+  movable?: boolean;
 }
 
 const HALF_HOUR = 0.5;
 const round = (h: number) => Math.round(h * 100) / 100;
 const fmt = (h: number) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/, "")}h`;
 
-export function AwayDialog({ people, personId: first, date, allowWholeTeam, source, onMark, onClose, tabs, note }: AwayDialogProps) {
+export function AwayDialog({ people, personId: first, date, allowWholeTeam, source, onMark, onClose, tabs, note, movable }: AwayDialogProps) {
+  const mv = useMovable(!!movable);
   const [personId, setPersonId] = useState(first);
   const [wholeTeam, setWholeTeam] = useState(false);
   const [reason, setReason] = useState<AwayReason>("annual_leave");
@@ -85,9 +89,9 @@ export function AwayDialog({ people, personId: first, date, allowWholeTeam, sour
 
   return (
     <div className="tb-panel-backdrop tb-dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="tb-panel tb-dialog" role="dialog" aria-modal="true" aria-labelledby="tb-away-title" onSubmit={save}
+      <form ref={mv.ref} style={mv.style} className="tb-panel tb-dialog" role="dialog" aria-modal="true" aria-labelledby="tb-away-title" onSubmit={save}
         onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <header className="tb-panel-head">
+        <header className="tb-panel-head" {...mv.handle}>
           <h2 id="tb-away-title">Mark away</h2>
           <button type="button" className="tb-panel-x" onClick={onClose} aria-label="Close">×</button>
         </header>

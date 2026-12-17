@@ -542,3 +542,7 @@ a.tbn-face:hover .tbn-title { text-decoration: underline; }
 .tb-panel .tb-tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--tb-muted); }
 .tb-panel .tb-tabs button[aria-selected="true"] { color: var(--tb-accent); border-bottom-color: var(--tb-accent); }
 .tb-cell[data-click-add] { cursor: pointer; }
+
+/* A window that moves by its title bar (v0.13.0). */
+.tb-panel-head[data-movable] { cursor: grab; user-select: none; touch-action: none; }
+.tb-panel-head[data-movable]:active { cursor: grabbing; }
