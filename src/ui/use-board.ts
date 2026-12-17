@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addDays, step, today, visibleDays, type ViewMode } from "../dates";
+import { addDays, calendarDays, calendarStep, step, today, visibleDays, type ViewMode } from "../dates";
 import type { JobStore } from "../store";
 import type { BoardJob, JobPatch, NewJob, Team } from "../types";
 
@@ -10,7 +10,8 @@ import type { BoardJob, JobPatch, NewJob, Team } from "../types";
  * kept in step with the tool's store. Moves are optimistic and roll back if
  * the store refuses (as the Planner's optimisticUpdate).
  */
-export function useBoard(team: Team, store: JobStore, opts: { mode?: ViewMode; start?: string } = {}) {
+/** `calendar`: the week is Monday to Sunday and the month a calendar month (v0.16.0), not rolling from the start day. */
+export function useBoard(team: Team, store: JobStore, opts: { mode?: ViewMode; start?: string; calendar?: boolean } = {}) {
   const [mode, setMode] = useState<ViewMode>(opts.mode ?? "week");
   const [start, setStart] = useState(opts.start ?? today());
   const [jobs, setJobs] = useState<BoardJob[]>([]);
@@ -20,7 +21,7 @@ export function useBoard(team: Team, store: JobStore, opts: { mode?: ViewMode; s
   const jobsRef = useRef(jobs);
   jobsRef.current = jobs;
 
-  const days = useMemo(() => visibleDays(start, mode), [start, mode]);
+  const days = useMemo(() => (opts.calendar ? calendarDays(start, mode) : visibleDays(start, mode)), [start, mode, opts.calendar]);
   const from = days[0];
   const to = days[days.length - 1];
 
@@ -91,8 +92,8 @@ export function useBoard(team: Team, store: JobStore, opts: { mode?: ViewMode; s
 
   return {
     team, mode, remove, setMode, days, jobs, loading, error, refresh, update, create,
-    prev: () => setStart((s) => addDays(s, -step(mode))),
-    next: () => setStart((s) => addDays(s, step(mode))),
+    prev: () => setStart((s) => (opts.calendar ? calendarStep(s, mode, -1) : addDays(s, -step(mode)))),
+    next: () => setStart((s) => (opts.calendar ? calendarStep(s, mode, 1) : addDays(s, step(mode)))),
     goToday: () => setStart(today()),
     goTo: setStart,
   };

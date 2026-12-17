@@ -110,6 +110,12 @@ export interface TeamBoardProps {
   plannedPanel?: boolean;
   /** Hovering a day lights up its person and its date (v0.15.0). */
   hoverCross?: boolean;
+  /** Week is Monday to Sunday, month a calendar month, with the range named (v0.16.0). */
+  calendar?: boolean;
+  /** A Weekends button: off shows the working week. Weekend work still loads, and the button counts it (v0.16.0). */
+  weekendToggle?: boolean;
+  /** More views beside Day, Week and Month, that the app shows itself (the Consulting Planner's Year) (v0.16.0). */
+  extraModes?: { label: string; onSelect(): void }[];
   /** A job to open once it is in view: a link from another app, such as a trial's jobs in
    *  Research Trials. Pass `start` as the job's day so it is loaded. */
   openJobId?: string;
@@ -119,6 +125,17 @@ export interface TeamBoardProps {
 type Clip = { kind: "job"; job: BoardJob } | { kind: "plan"; item: PlanItem };
 
 const AWAY_LABEL: Record<AwayState, string> = { away: "Away", remote: "WFH", offsite: "Off-site" };
+
+/** "28 Jun – 4 Jul 2027", "June 2027" or "Mon 28 Jun 2027". */
+function rangeLabel(days: string[], mode: ViewMode): string {
+  const f = (d: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { ...o, timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+  const a = days[0], b = days[days.length - 1];
+  if (!a || !b) return "";
+  if (mode === "day") return f(a, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  if (mode === "month" && a.endsWith("-01")) return f(a, { month: "long", year: "numeric" });
+  const sameYear = a.slice(0, 4) === b.slice(0, 4);
+  return `${f(a, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })} – ${f(b, { day: "numeric", month: "short", year: "numeric" })}`;
+}
 
 /** A job card's colour, from TeamBoard's `cardTone`. */
 const ToneContext = createContext<((job: BoardJob) => string | undefined) | undefined>(undefined);
@@ -134,7 +151,14 @@ const PALETTE_KEY = (team: string) => `stri-board-palette:${team}`;
 
 export function TeamBoard(props: TeamBoardProps) {
   const { team, people, store, awaySource, readOnly = false, canEditRow = () => true, templates, jobExtras, crowdedAt = 4, actions, extras } = props;
-  const board = useBoard(team, store, { mode: props.mode, start: props.start });
+  const board = useBoard(team, store, { mode: props.mode, start: props.start, calendar: props.calendar });
+  // The weekend folded away (as the Planner's redesign): still loaded, just not drawn.
+  const WEEKEND_KEY = `stri-board-weekends:${team}`;
+  const [weekends, setWeekends] = useState(!props.weekendToggle);
+  useEffect(() => { if (props.weekendToggle) { try { setWeekends(window.localStorage.getItem(WEEKEND_KEY) === "1"); } catch { /* private mode */ } } }, [props.weekendToggle, WEEKEND_KEY]);
+  const toggleWeekends = () => setWeekends((w) => { try { window.localStorage.setItem(WEEKEND_KEY, w ? "0" : "1"); } catch { /* private mode */ } return !w; });
+  const drawn = useMemo(() => (weekends || board.mode === "day" ? board.days : board.days.filter((d) => !isWeekend(d))), [weekends, board.mode, board.days]);
+  const weekendJobs = useMemo(() => (weekends ? 0 : board.jobs.filter((j) => j.team === team && j.date && isWeekend(j.date) && board.days.includes(j.date)).length), [weekends, board.jobs, board.days, team]);
   // The viewer's own order of the team's people, kept in this browser (the Planner's "your order").
   const [order, setOrder] = useState<string[]>([]);
   useEffect(() => { try { setOrder(JSON.parse(window.localStorage.getItem(ORDER_KEY(team)) ?? "[]")); } catch { setOrder([]); } }, [team]);
@@ -471,7 +495,7 @@ export function TeamBoard(props: TeamBoardProps) {
                 <Row key={row.id} row={row} mine={!!props.me && row.id === props.me}
                   todos={extras && !row.planned && !row.guest ? { open, onOpen: () => setTodosFor({ id: row.id, name: row.name }) } : undefined}
                   order={row.member ? { dragging: dragRow === row.id, onStart: () => setDragRow(row.id), onOver: () => overRow(row.id), onDrop: dropRow, onEnd: endRowDrag } : undefined}>
-                  {board.days.map((d) => {
+                  {drawn.map((d) => {
                     const key = cellId(row.id, d);
                     const jobs = layout.cells.get(key) ?? [];
                     const editable = !readOnly && canEditRow(row.id);
@@ -514,7 +538,7 @@ export function TeamBoard(props: TeamBoardProps) {
   const dayView = board.mode === "day";
   const cols = dayView
     ? "minmax(11rem, 14rem) minmax(min-content, 1fr)"
-    : `minmax(11rem, 14rem) repeat(${board.days.length}, minmax(${board.mode === "month" ? "4.5rem" : "8rem"}, 1fr))`;
+    : `minmax(11rem, 14rem) repeat(${drawn.length}, minmax(${board.mode === "month" ? "4.5rem" : "8rem"}, 1fr))`;
   /** A click on a card: Ctrl / Cmd picks it for a bulk change; otherwise it opens. */
   const clickJob = (job: BoardJob, e?: ReactMouseEvent) => {
     if (e && (e.ctrlKey || e.metaKey)) {
@@ -541,13 +565,23 @@ export function TeamBoard(props: TeamBoardProps) {
           <button type="button" onClick={board.goToday}>Today</button>
           <button type="button" onClick={board.next} aria-label="Later">›</button>
         </div>
+        {props.calendar && <span className="tb-range">{rangeLabel(board.days, board.mode)}</span>}
         <div className="tb-modes" role="group" aria-label="View">
           {(["day", "week", "month"] as const).map((m) => (
             <button key={m} type="button" aria-pressed={board.mode === m} onClick={() => board.setMode(m)}>
               {m[0].toUpperCase() + m.slice(1)}
             </button>
           ))}
+          {props.extraModes?.map((x) => (
+            <button key={x.label} type="button" aria-pressed={false} onClick={x.onSelect}>{x.label}</button>
+          ))}
         </div>
+        {props.weekendToggle && board.mode !== "day" && (
+          <button type="button" className="tb-weekends" aria-pressed={weekends} onClick={toggleWeekends}
+            title={weekends ? "Hide Saturday and Sunday" : weekendJobs ? `${weekendJobs} ${weekendJobs === 1 ? "job" : "jobs"} on the weekend, hidden` : "Show Saturday and Sunday"}>
+            Weekends{weekendJobs > 0 && <span className="tb-count tb-count-warn">{weekendJobs}</span>}
+          </button>
+        )}
         {readOnly && <span className="tb-tag">Read-only</span>}
         {canAdd && (
           <button type="button" className="tb-primary" onClick={() => startNew(newRow, now)}>New job</button>
@@ -614,7 +648,7 @@ export function TeamBoard(props: TeamBoardProps) {
             <div className="tb-corner">
               {order.length > 0 && <button type="button" className="tbp-link" onClick={() => saveOrder([])} title="Back to the team's order">your order · reset</button>}
             </div>
-            {board.days.map((d) => {
+            {drawn.map((d) => {
               const l = dayLabel(d);
               return (
                 <div key={d} className="tb-day" data-day={d} data-weekend={isWeekend(d) || undefined} data-today={d === now || undefined}>

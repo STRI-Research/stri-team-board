@@ -623,3 +623,7 @@ a.tbn-face:hover .tbn-title { text-decoration: underline; }
 .tb-cell[data-lit][data-weekend] { background: color-mix(in srgb, var(--tb-accent) 7%, var(--tb-soft)); }
 .tb-person[data-lit], .tb-day[data-lit] { background: color-mix(in srgb, var(--tb-accent) 12%, var(--tb-bg)); color: var(--stri-fg, #1d2430); }
 .tb-day[data-lit] { box-shadow: inset 0 -2px 0 var(--tb-accent); }
+
+/* v0.16.0: the range in view, and the weekends button's count of hidden work. */
+.tb-range { font-weight: 600; font-size: 13px; white-space: nowrap; }
+.tb-count-warn { background: var(--stri-warn, #b45309); color: #fff; }

@@ -30,6 +30,31 @@ export function visibleDays(start: string, mode: ViewMode): string[] {
   return Array.from({ length: n }, (_, i) => addDays(start, i));
 }
 
+/**
+ * The days of a calendar view (v0.16.0): the week Monday to Sunday that holds
+ * `start`, or the month it falls in, first to last.
+ */
+export function calendarDays(start: string, mode: ViewMode): string[] {
+  if (mode === "day") return [start];
+  if (mode === "week") {
+    const back = (parseDay(start).getUTCDay() + 6) % 7; // Monday is 0
+    const mon = addDays(start, -back);
+    return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+  }
+  const first = `${start.slice(0, 7)}-01`;
+  const d = parseDay(first);
+  const n = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  return Array.from({ length: n }, (_, i) => addDays(first, i));
+}
+
+/** The calendar view before or after (v0.16.0): a day, a week, or the same day a month on. */
+export function calendarStep(start: string, mode: ViewMode, dir: 1 | -1): string {
+  if (mode === "day") return addDays(start, dir);
+  if (mode === "week") return addDays(start, 7 * dir);
+  const d = parseDay(`${start.slice(0, 7)}-01`);
+  return isoDay(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + dir, 1)));
+}
+
 /** How far the arrows move: a day, except a week in month view (as the Planner). */
 export function step(mode: ViewMode): number {
   return mode === "month" ? 7 : 1;

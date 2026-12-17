@@ -271,3 +271,11 @@ Sam, 17 Dec 2026, for the Consulting Planner.
 - `cardTone(job)`: a job card's colour, on the day, week and month views. Done, overdue and cancelled still show as before.
 - `hoverCross`: hovering a day lights up its person and its date.
 - Reordering people: the rows now move as a dragged name passes over them, so the new order shows before it's dropped. Letting go somewhere else puts them back. This is on for every app.
+
+## Calendar weeks, folding the weekend, and more views (v0.16.0)
+
+Sam, 17 Dec 2026: "the week to show the actual week not next 7 days, with option to toggle weekends like in ux redesign".
+
+- `calendar`: Week is Monday to Sunday and Month the calendar month, and the arrows move a whole week or month. The range in view is named beside the arrows. Without it, the views still roll from the start day.
+- `weekendToggle`: a Weekends button, off by default (the working week), remembered in the browser. Weekend work still loads; while it's hidden the button counts it.
+- `extraModes`: more buttons beside Day, Week and Month for views the app shows itself (the Consulting Planner's Year).
