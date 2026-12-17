@@ -68,6 +68,8 @@ export function Allocator(p: AllocatorProps) {
 
   // Opened again for absence (right-click, Mark away): show that tab.
   useEffect(() => { if (p.startOn === "absence") setView({ kind: "absence" }); }, [p.startOn, p.target]);
+  // Planned work has no one to be absent: back to the jobs.
+  useEffect(() => { if (!p.canAbsence) setView((v) => (v.kind === "absence" ? { kind: "list" } : v)); }, [p.canAbsence]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

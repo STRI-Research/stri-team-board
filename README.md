@@ -262,3 +262,12 @@ Sam, 17 Dec 2026: the Planner's job allocator (stri-planning's striux-ui branch)
 - Absence: time away for the same person and day. Right-clicking a day and choosing to mark someone away opens this tab.
 - `allocatorNote` is the line under the list.
 - `JobPanel` and `AwayDialog` take `embedded` to sit inside it.
+
+## Planned work panel, colours, hover and a live reorder (v0.15.0)
+
+Sam, 17 Dec 2026, for the Consulting Planner.
+
+- `plannedPanel`: the team's planned work is its own panel above the board, its days lined up with the board's and scrolling with it. Clicking it opens the allocator with Jobs only: planned work has no one to be absent.
+- `cardTone(job)`: a job card's colour, on the day, week and month views. Done, overdue and cancelled still show as before.
+- `hoverCross`: hovering a day lights up its person and its date.
+- Reordering people: the rows now move as a dragged name passes over them, so the new order shows before it's dropped. Letting go somewhere else puts them back. This is on for every app.

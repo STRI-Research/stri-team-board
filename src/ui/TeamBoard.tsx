@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
   DndContext, PointerSensor, KeyboardSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors,
   type CollisionDetection, type DragEndEvent,
@@ -104,6 +104,12 @@ export interface TeamBoardProps {
   categoryTones?: Record<string, string>;
   /** The allocator's footnote: where the standard jobs are kept. */
   allocatorNote?: ReactNode;
+  /** A job card's colour (its kind of work, say), on every view (v0.15.0). */
+  cardTone?: (job: BoardJob) => string | undefined;
+  /** The team's planned work as its own panel above the board, not its first row (v0.15.0). */
+  plannedPanel?: boolean;
+  /** Hovering a day lights up its person and its date (v0.15.0). */
+  hoverCross?: boolean;
   /** A job to open once it is in view: a link from another app, such as a trial's jobs in
    *  Research Trials. Pass `start` as the job's day so it is loaded. */
   openJobId?: string;
@@ -113,6 +119,9 @@ export interface TeamBoardProps {
 type Clip = { kind: "job"; job: BoardJob } | { kind: "plan"; item: PlanItem };
 
 const AWAY_LABEL: Record<AwayState, string> = { away: "Away", remote: "WFH", offsite: "Off-site" };
+
+/** A job card's colour, from TeamBoard's `cardTone`. */
+const ToneContext = createContext<((job: BoardJob) => string | undefined) | undefined>(undefined);
 
 /** Drop where the pointer is (a wide card would otherwise land on the cell it mostly covers); by keyboard, where the card is. */
 const underPointer: CollisionDetection = (args) => {
@@ -130,21 +139,33 @@ export function TeamBoard(props: TeamBoardProps) {
   const [order, setOrder] = useState<string[]>([]);
   useEffect(() => { try { setOrder(JSON.parse(window.localStorage.getItem(ORDER_KEY(team)) ?? "[]")); } catch { setOrder([]); } }, [team]);
   const saveOrder = (ids: string[]) => { setOrder(ids); try { window.localStorage.setItem(ORDER_KEY(team), JSON.stringify(ids)); } catch { /* private mode */ } };
+  // While a name is dragged, the rows move under it so the new order shows before it's dropped.
+  const [preview, setPreview] = useState<string[] | null>(null);
+  const shownOrder = preview ?? order;
   const layout = useMemo(() => {
     const l = buildBoard(team, people, board.jobs, board.days);
-    if (!order.length) return l;
-    const rank = new Map(order.map((id, i) => [id, i]));
+    if (!shownOrder.length) return l;
+    const rank = new Map(shownOrder.map((id, i) => [id, i]));
     const members = l.rows.filter((r) => r.member).sort((a, b) => (rank.get(a.id) ?? 1e6) - (rank.get(b.id) ?? 1e6));
     return { ...l, rows: [...l.rows.filter((r) => r.planned), ...members, ...l.rows.filter((r) => !r.planned && !r.member)] };
-  }, [team, people, board.jobs, board.days, order]);
+  }, [team, people, board.jobs, board.days, shownOrder]);
   const [dragRow, setDragRow] = useState<string | null>(null);
-  function dropRow(onto: string) {
+  /** Over another name: move the dragged row to its place, as a preview. */
+  function overRow(onto: string) {
     if (!dragRow || dragRow === onto) return;
-    const ids = layout.rows.filter((r) => r.member).map((r) => r.id).filter((id) => id !== dragRow);
-    ids.splice(ids.indexOf(onto), 0, dragRow);
-    saveOrder(ids);
+    const ids = layout.rows.filter((r) => r.member).map((r) => r.id);
+    const from = ids.indexOf(dragRow), to = ids.indexOf(onto);
+    if (from < 0 || to < 0) return;
+    ids.splice(from, 1);
+    ids.splice(to, 0, dragRow);
+    setPreview(ids);
+  }
+  function dropRow() {
+    if (dragRow && preview) saveOrder(preview);
+    setPreview(null);
     setDragRow(null);
   }
+  function endRowDrag() { setPreview(null); setDragRow(null); }
 
   // Several jobs picked with Ctrl / Cmd and click; the palette of standard jobs; the clipboard.
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -418,6 +439,78 @@ export function TeamBoard(props: TeamBoardProps) {
     </div>
   ) : undefined;
 
+  // The planned work panel scrolls sideways with the board, so its days stay over the board's.
+  const planned = layout.rows.find((r) => r.planned);
+  const mainScroll = useRef<HTMLDivElement | null>(null);
+  const plannedScroll = useRef<HTMLDivElement | null>(null);
+  const syncScroll = (from: React.RefObject<HTMLDivElement | null>, to: React.RefObject<HTMLDivElement | null>) => {
+    if (from.current && to.current && to.current.scrollLeft !== from.current.scrollLeft) to.current.scrollLeft = from.current.scrollLeft;
+  };
+  /** Hovering a day: its person and its date light up too (straight on the page, not a re-render). */
+  const lit = useRef<Element[]>([]);
+  const unhover = () => { for (const el of lit.current) el.removeAttribute("data-lit"); lit.current = []; };
+  const hover = (e: ReactMouseEvent) => {
+    if (!props.hoverCross) return;
+    const cell = (e.target as Element).closest(".tb-cell, .tb-person");
+    const rowId = cell?.getAttribute("data-row");
+    const day = cell?.getAttribute("data-day");
+    if (lit.current[0] === cell) return;
+    unhover();
+    if (!cell) return;
+    const root = (e.currentTarget as Element).closest(".tb") ?? document;
+    const els: Element[] = [cell];
+    if (rowId) root.querySelectorAll(`.tb-person[data-row="${CSS.escape(rowId)}"]`).forEach((el) => els.push(el));
+    if (day) root.querySelectorAll(`.tb-day[data-day="${CSS.escape(day)}"]`).forEach((el) => els.push(el));
+    for (const el of els) el.setAttribute("data-lit", "");
+    lit.current = els;
+  };
+  /** A row: its person (or the planned work) and its days. */
+  const renderRow = (row: BoardRow) => {
+              const open = todoDays.filter((t) => t.staffId === row.id && !t.done).length;
+              return (
+                <Row key={row.id} row={row} mine={!!props.me && row.id === props.me}
+                  todos={extras && !row.planned && !row.guest ? { open, onOpen: () => setTodosFor({ id: row.id, name: row.name }) } : undefined}
+                  order={row.member ? { dragging: dragRow === row.id, onStart: () => setDragRow(row.id), onOver: () => overRow(row.id), onDrop: dropRow, onEnd: endRowDrag } : undefined}>
+                  {board.days.map((d) => {
+                    const key = cellId(row.id, d);
+                    const jobs = layout.cells.get(key) ?? [];
+                    const editable = !readOnly && canEditRow(row.id);
+                    const awayState = row.planned ? undefined : away?.get(key);
+                    const total = cellHours(jobs);
+                    const dayOff = awayState === "away";
+                    const person = !row.planned;
+                    const canRecord = !!extras && person && !readOnly && canActFor(row.id);
+                    return (
+                      <Cell
+                        key={key} id={key} jobs={jobs} day={d} now={now}
+                        away={awayState}
+                        crowded={jobs.length >= crowdedAt}
+                        editable={editable}
+                        draggable={!readOnly}
+                        compact={board.mode === "month"}
+                        team={team}
+                        person={person}
+                        mine={!!props.me && row.id === props.me}
+                        todos={extras && person ? todosByCell.get(key) : undefined}
+                        onTick={tick}
+                        extra={extras && person ? extraByCell.get(key) ?? null : null}
+                        extraHours={canRecord ? extraHoursOn(total, d, dayOff) : 0}
+                        onHours={canRecord ? (ev) => setHoursFor({ row, day: d, total, dayOff, x: ev.clientX, y: ev.clientY }) : undefined}
+                        onStartAdd={() => startNew(row.planned ? null : row.id, d)}
+                        singleClick={!!props.singleClick}
+                        targeted={!!alloc?.target && alloc.target.day === d && (alloc.target.rowId === null ? row.planned : alloc.target.rowId === row.id)}
+                        onJobClick={clickJob}
+                        onCardMenu={copyMenu}
+                        picked={picked}
+                        dayView={dayView ? { editable: (j) => editable && isOwn(j, team), onResize: (changes) => { for (const c of changes) void board.update(c.id, { hours: c.hours }); } } : undefined}
+                        onContextMenu={(e) => openMenu(e, row, d)}
+                      />
+                    );
+                  })}
+                </Row>
+              );
+  };
+
   const dayView = board.mode === "day";
   const cols = dayView
     ? "minmax(11rem, 14rem) minmax(min-content, 1fr)"
@@ -485,6 +578,7 @@ export function TeamBoard(props: TeamBoardProps) {
         </div>
       )}
 
+      <ToneContext.Provider value={props.cardTone}>
       <DndContext sensors={sensors} collisionDetection={underPointer} onDragEnd={(e) => void onDragEnd(e)}>
         {extras && (
           <WeekPlan team={team} extras={extras} items={plan} loading={planLoading} error={planError} today={now} canPlan={canPlan}
@@ -501,67 +595,38 @@ export function TeamBoard(props: TeamBoardProps) {
         )}
         <div className="tb-body" data-palette={palette || undefined}>
         {palette && templates && <JobsPalette templates={templates} onClose={togglePalette} />}
-        <div className="tb-scroll">
-          <div className="tb-grid" style={{ gridTemplateColumns: cols }} aria-busy={board.loading} data-compact={board.mode === "month" || undefined}>
+        <div className="tb-stack">
+        {props.plannedPanel && planned && (
+          <section className="tb-planned" aria-label={planned.name}>
+            <header className="tb-planned-head">
+              <span className="tb-quiet">Work not yet given to anyone. Click a day to add to it; drag a job onto someone&apos;s row to give it to them.</span>
+            </header>
+            <div className="tb-scroll tb-scroll-planned" ref={plannedScroll} onScroll={() => syncScroll(plannedScroll, mainScroll)}>
+              <div className="tb-grid" style={{ gridTemplateColumns: cols }} data-compact={board.mode === "month" || undefined} onMouseOver={hover} onMouseLeave={unhover}>
+                {renderRow(planned)}
+              </div>
+            </div>
+          </section>
+        )}
+        <div className="tb-scroll" ref={mainScroll} onScroll={() => syncScroll(mainScroll, plannedScroll)}>
+          <div className="tb-grid" style={{ gridTemplateColumns: cols }} aria-busy={board.loading} data-compact={board.mode === "month" || undefined}
+            onMouseOver={hover} onMouseLeave={unhover}>
             <div className="tb-corner">
               {order.length > 0 && <button type="button" className="tbp-link" onClick={() => saveOrder([])} title="Back to the team's order">your order · reset</button>}
             </div>
             {board.days.map((d) => {
               const l = dayLabel(d);
               return (
-                <div key={d} className="tb-day" data-weekend={isWeekend(d) || undefined} data-today={d === now || undefined}>
+                <div key={d} className="tb-day" data-day={d} data-weekend={isWeekend(d) || undefined} data-today={d === now || undefined}>
                   <span className="tb-weekday">{l.weekday}</span> <b>{l.day}</b> <span className="tb-month">{l.month}</span>
                   {props.dayHeader?.(d)}
                 </div>
               );
             })}
 
-            {layout.rows.map((row) => {
-              const open = todoDays.filter((t) => t.staffId === row.id && !t.done).length;
-              return (
-                <Row key={row.id} row={row} mine={!!props.me && row.id === props.me}
-                  todos={extras && !row.planned && !row.guest ? { open, onOpen: () => setTodosFor({ id: row.id, name: row.name }) } : undefined}
-                  order={row.member ? { dragging: dragRow === row.id, onStart: () => setDragRow(row.id), onDrop: () => dropRow(row.id) } : undefined}>
-                  {board.days.map((d) => {
-                    const key = cellId(row.id, d);
-                    const jobs = layout.cells.get(key) ?? [];
-                    const editable = !readOnly && canEditRow(row.id);
-                    const awayState = row.planned ? undefined : away?.get(key);
-                    const total = cellHours(jobs);
-                    const dayOff = awayState === "away";
-                    const person = !row.planned;
-                    const canRecord = !!extras && person && !readOnly && canActFor(row.id);
-                    return (
-                      <Cell
-                        key={key} id={key} jobs={jobs} day={d} now={now}
-                        away={awayState}
-                        crowded={jobs.length >= crowdedAt}
-                        editable={editable}
-                        draggable={!readOnly}
-                        compact={board.mode === "month"}
-                        team={team}
-                        person={person}
-                        mine={!!props.me && row.id === props.me}
-                        todos={extras && person ? todosByCell.get(key) : undefined}
-                        onTick={tick}
-                        extra={extras && person ? extraByCell.get(key) ?? null : null}
-                        extraHours={canRecord ? extraHoursOn(total, d, dayOff) : 0}
-                        onHours={canRecord ? (ev) => setHoursFor({ row, day: d, total, dayOff, x: ev.clientX, y: ev.clientY }) : undefined}
-                        onStartAdd={() => startNew(row.planned ? null : row.id, d)}
-                        singleClick={!!props.singleClick}
-                        targeted={!!alloc?.target && alloc.target.day === d && (alloc.target.rowId === null ? row.planned : alloc.target.rowId === row.id)}
-                        onJobClick={clickJob}
-                        onCardMenu={copyMenu}
-                        picked={picked}
-                        dayView={dayView ? { editable: (j) => editable && isOwn(j, team), onResize: (changes) => { for (const c of changes) void board.update(c.id, { hours: c.hours }); } } : undefined}
-                        onContextMenu={(e) => openMenu(e, row, d)}
-                      />
-                    );
-                  })}
-                </Row>
-              );
-            })}
+            {(props.plannedPanel ? layout.rows.filter((r) => !r.planned) : layout.rows).map(renderRow)}
           </div>
+        </div>
         </div>
         </div>
 
@@ -585,7 +650,7 @@ export function TeamBoard(props: TeamBoardProps) {
             targetName={row?.name ?? (t?.rowId === null ? `${team} planned work` : null)}
             templates={(templates ?? [])}
             toneOf={(c) => props.categoryTones?.[c]}
-            canAbsence={!!awaySource?.mark && markable.length > 0}
+            canAbsence={!!awaySource?.mark && markable.length > 0 && t?.rowId !== null}
             startOn={alloc.startOn}
             footnote={props.allocatorNote}
             onClose={() => setAlloc(null)}
@@ -623,6 +688,7 @@ export function TeamBoard(props: TeamBoardProps) {
         );
       })()}
       </DndContext>
+      </ToneContext.Provider>
 
       {menu && (
         <div className="tb-menu-backdrop" onMouseDown={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }}>
@@ -735,15 +801,16 @@ function Row({ row, mine, todos, order, children }: {
   /** The signed-in person's own row: marked `data-me` for an app to style. */
   mine?: boolean;
   todos?: { open: number; onOpen(): void };
-  /** The viewer's own order: drag a person's name onto another's. */
-  order?: { dragging: boolean; onStart(): void; onDrop(): void };
+  /** The viewer's own order: drag a person's name onto another's; the rows move as it passes over them. */
+  order?: { dragging: boolean; onStart(): void; onOver(): void; onDrop(): void; onEnd(): void };
   children: ReactNode;
 }) {
   return (
     <>
       <div className="tb-person" data-planned={row.planned || undefined} data-me={mine || undefined} data-guest={row.guest || undefined} data-dragging={order?.dragging || undefined}
         draggable={!!order} onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; order?.onStart(); }}
-        onDragOver={(e) => { if (order) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); order?.onDrop(); }}
+        onDragOver={(e) => { if (order) { e.preventDefault(); order.onOver(); } }} onDrop={(e) => { e.preventDefault(); order?.onDrop(); }}
+        onDragEnd={() => order?.onEnd()} data-row={row.id}
         title={order ? "Drag to put the rows in your own order" : undefined}>
         {order && <span className="tb-grip" aria-hidden>⠿</span>}
         <span className="tb-name">{row.name}</span>
@@ -827,6 +894,7 @@ function Cell(p: CellProps) {
       } : undefined}
       onContextMenu={p.onContextMenu}
       data-click-add={(p.singleClick && p.editable) || undefined}
+      data-row={p.id.split("::")[0]} data-day={p.day}
       data-target={p.targeted || undefined}
       title={p.editable ? (p.singleClick ? "Click to add a job" : "Double-click to add a job") : "You can't change this row"}
     >
@@ -866,7 +934,9 @@ function Card({ job, now, team, draggable, compact, onClick, onMenu, picked }: {
   onClick?: (j: BoardJob, e?: ReactMouseEvent) => void; onMenu?: (e: ReactMouseEvent) => void; picked?: boolean;
 }) {
   const foreign = !isOwn(job, team);
+  const tone = useContext(ToneContext)?.(job);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: job.id, data: { job }, disabled: !draggable });
+  const style: CSSProperties = { ...(tone ? { ["--tb-tone" as string]: tone } : {}), ...(transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 50 } : {}) };
   return (
     <div
       ref={setNodeRef}
@@ -877,7 +947,8 @@ function Card({ job, now, team, draggable, compact, onClick, onMenu, picked }: {
       data-dragging={isDragging || undefined}
       data-compact={compact || undefined}
       data-foreign={foreign || undefined}
-      style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 50 } : undefined}
+      style={style}
+      data-toned={tone ? true : undefined}
       data-picked={picked || undefined}
       onClick={(e) => onClick?.(job, e)}
       onContextMenu={onMenu}
