@@ -279,3 +279,7 @@ Sam, 17 Dec 2026: "the week to show the actual week not next 7 days, with option
 - `calendar`: Week is Monday to Sunday and Month the calendar month, and the arrows move a whole week or month. The range in view is named beside the arrows. Without it, the views still roll from the start day.
 - `weekendToggle`: a Weekends button, off by default (the working week), remembered in the browser. Weekend work still loads; while it's hidden the button counts it.
 - `extraModes`: more buttons beside Day, Week and Month for views the app shows itself (the Consulting Planner's Year).
+
+## Dates over the planned work panel (v0.16.1)
+
+Sam, 17 Dec 2026: "Can i have another day date header for the planned work please". With `plannedPanel`, the panel above the board now has its own row of day headers, the same as the board's, so the dates are there without looking down. Both light up together on hover.

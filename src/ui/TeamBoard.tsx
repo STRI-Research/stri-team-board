@@ -556,6 +556,16 @@ export function TeamBoard(props: TeamBoardProps) {
   };
   const memberRows = layout.rows.filter((r) => !r.planned && !r.guest);
 
+  const dayHeads = drawn.map((d) => {
+    const l = dayLabel(d);
+    return (
+      <div key={d} className="tb-day" data-day={d} data-weekend={isWeekend(d) || undefined} data-today={d === now || undefined}>
+        <span className="tb-weekday">{l.weekday}</span> <b>{l.day}</b> <span className="tb-month">{l.month}</span>
+        {props.dayHeader?.(d)}
+      </div>
+    );
+  });
+
   return (
     <div className="tb" data-team={team} data-readonly={readOnly || undefined}>
       <div className="tb-bar">
@@ -637,6 +647,8 @@ export function TeamBoard(props: TeamBoardProps) {
             </header>
             <div className="tb-scroll tb-scroll-planned" ref={plannedScroll} onScroll={() => syncScroll(plannedScroll, mainScroll)}>
               <div className="tb-grid" style={{ gridTemplateColumns: cols }} data-compact={board.mode === "month" || undefined} onMouseOver={hover} onMouseLeave={unhover}>
+                <div className="tb-corner" aria-hidden />
+                {dayHeads}
                 {renderRow(planned)}
               </div>
             </div>
@@ -648,15 +660,7 @@ export function TeamBoard(props: TeamBoardProps) {
             <div className="tb-corner">
               {order.length > 0 && <button type="button" className="tbp-link" onClick={() => saveOrder([])} title="Back to the team's order">your order · reset</button>}
             </div>
-            {drawn.map((d) => {
-              const l = dayLabel(d);
-              return (
-                <div key={d} className="tb-day" data-day={d} data-weekend={isWeekend(d) || undefined} data-today={d === now || undefined}>
-                  <span className="tb-weekday">{l.weekday}</span> <b>{l.day}</b> <span className="tb-month">{l.month}</span>
-                  {props.dayHeader?.(d)}
-                </div>
-              );
-            })}
+            {dayHeads}
 
             {(props.plannedPanel ? layout.rows.filter((r) => !r.planned) : layout.rows).map(renderRow)}
           </div>
