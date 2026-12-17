@@ -236,3 +236,11 @@ So an app can style them. Nothing looks different until it does.
 
 - The signed-in person's name cell and day cells carry `data-me` (from the `me` prop).
 - The planned work row's day cells carry `data-planned`, as its name cell already did.
+
+## One click to add, and time away beside the job (v0.12.0)
+
+Sam, 17 Dec 2026, for the Consulting Planner. All three are off unless an app asks for them.
+
+- `singleClick`: one click on a day's empty space adds a job. Cards, to-dos and hours still open their own thing.
+- `awayWithJobs`: the add window has Job and Time away tabs for the same person and day, and the toolbar's Mark away button goes. Right-clicking a day still offers it.
+- `awayNote`: the away form's line about who sees the reason, in the app's own words.

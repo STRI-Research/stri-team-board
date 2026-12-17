@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { addDays, isWeekend } from "../dates";
 import { STANDARD_DAY_HOURS } from "../layout";
 import type { AwaySource } from "../store";
@@ -22,13 +22,17 @@ export interface AwayDialogProps {
   source: AwaySource;
   onMark(input: MarkAway): Promise<boolean>;
   onClose(): void;
+  /** Above the form: the add window's Job / Time away tabs (v0.12.0). */
+  tabs?: ReactNode;
+  /** Who sees the reason, in the app's own words. */
+  note?: ReactNode;
 }
 
 const HALF_HOUR = 0.5;
 const round = (h: number) => Math.round(h * 100) / 100;
 const fmt = (h: number) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/, "")}h`;
 
-export function AwayDialog({ people, personId: first, date, allowWholeTeam, source, onMark, onClose }: AwayDialogProps) {
+export function AwayDialog({ people, personId: first, date, allowWholeTeam, source, onMark, onClose, tabs, note }: AwayDialogProps) {
   const [personId, setPersonId] = useState(first);
   const [wholeTeam, setWholeTeam] = useState(false);
   const [reason, setReason] = useState<AwayReason>("annual_leave");
@@ -87,10 +91,11 @@ export function AwayDialog({ people, personId: first, date, allowWholeTeam, sour
           <h2 id="tb-away-title">Mark away</h2>
           <button type="button" className="tb-panel-x" onClick={onClose} aria-label="Close">×</button>
         </header>
+        {tabs}
         <div className="tb-panel-body">
           <p className="tb-panel-note">
-            The board shows only Away, WFH or Off-site. The reason and note are seen on Research Administration&apos;s
-            Absence tab, by the person, and by their team&apos;s admins.
+            {note ?? <>The board shows only Away, WFH or Off-site. The reason and note are seen on Research Administration&apos;s
+            Absence tab, by the person, and by their team&apos;s admins.</>}
           </p>
           <label className="tb-field">
             <span>Who</span>

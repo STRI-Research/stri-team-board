@@ -87,6 +87,13 @@ export interface TeamBoardProps {
   // ── v0.9.0 ─────────────────────────────────────────────────────────────
   /** The day the board opens on (a link to a job: the job's day). Defaults to today. */
   start?: string;
+  /** One click on an empty part of a day adds a job (v0.12.0). Default: a double-click. */
+  singleClick?: boolean;
+  /** Marking someone away is a tab in the add window, beside the job, instead of
+   *  its own toolbar button (v0.12.0). The right-click menu still offers it. */
+  awayWithJobs?: boolean;
+  /** What the away form says about who sees the reason (v0.12.0). Default: Research Administration's wording. */
+  awayNote?: ReactNode;
   /** A job to open once it is in view: a link from another app, such as a trial's jobs in
    *  Research Trials. Pass `start` as the job's day so it is loaded. */
   openJobId?: string;
@@ -373,6 +380,26 @@ export function TeamBoard(props: TeamBoardProps) {
     return board.update(target.job.id, input as JobPatch);
   }
 
+  // The add window's tabs: a job or time away, for the same person and day.
+  const awayTab = !!props.awayWithJobs && !!awaySource?.mark && markable.length > 0;
+  const awayPerson = (rowId: string | null) =>
+    rowId && markable.some((r) => r.id === rowId) ? rowId
+      : props.me && markable.some((r) => r.id === props.me) ? props.me : markable[0]?.id ?? null;
+  const addTabs = (current: "job" | "away", personId: string | null, date: string | null) => awayTab ? (
+    <div className="tb-tabs" role="tablist" aria-label="Add">
+      <button type="button" role="tab" aria-selected={current === "job"} onClick={() => {
+        if (current === "job") return;
+        setAwayFor(null); setPanel({ kind: "new", assigneeId: personId, date });
+      }}>Job</button>
+      <button type="button" role="tab" aria-selected={current === "away"} onClick={() => {
+        if (current === "away") return;
+        const who = awayPerson(personId);
+        if (!who) return;
+        setPanel(null); setAwayFor({ personId: who, date: date ?? now });
+      }}>Time away</button>
+    </div>
+  ) : undefined;
+
   const dayView = board.mode === "day";
   const cols = dayView
     ? "minmax(11rem, 14rem) minmax(min-content, 1fr)"
@@ -414,7 +441,7 @@ export function TeamBoard(props: TeamBoardProps) {
         {canAdd && (
           <button type="button" className="tb-primary" onClick={() => startNew(newRow, now)}>New job</button>
         )}
-        {marking && markable.length > 0 && (
+        {marking && markable.length > 0 && !props.awayWithJobs && (
           <button type="button" onClick={() => setAwayFor({ personId: markable[0].id, date: now })}>Mark away</button>
         )}
         {!readOnly && (templates?.length ?? 0) > 0 && (
@@ -503,6 +530,7 @@ export function TeamBoard(props: TeamBoardProps) {
                         extraHours={canRecord ? extraHoursOn(total, d, dayOff) : 0}
                         onHours={canRecord ? (ev) => setHoursFor({ row, day: d, total, dayOff, x: ev.clientX, y: ev.clientY }) : undefined}
                         onStartAdd={() => startNew(row.planned ? null : row.id, d)}
+                        singleClick={!!props.singleClick}
                         onJobClick={clickJob}
                         onCardMenu={copyMenu}
                         picked={picked}
@@ -576,6 +604,8 @@ export function TeamBoard(props: TeamBoardProps) {
           source={awaySource}
           onMark={markAway}
           onClose={() => setAwayFor(null)}
+          tabs={addTabs("away", awayFor.personId, awayFor.date)}
+          note={props.awayNote}
         />
       )}
 
@@ -601,6 +631,7 @@ export function TeamBoard(props: TeamBoardProps) {
           onSave={(input) => savePanel(panel, input)}
           onDelete={panel.kind === "edit" ? () => board.remove(panel.job.id) : undefined}
           onClose={() => { setPanel(null); void board.refresh(); }}
+          tabs={panel.kind === "new" ? addTabs("job", panel.assigneeId, panel.date) : undefined}
         />
       )}
 
@@ -685,6 +716,8 @@ interface CellProps {
   extraHours: number;
   onHours?: (e: ReactMouseEvent) => void;
   onStartAdd(): void;
+  /** One click on the day's empty space adds, rather than a double-click. */
+  singleClick?: boolean;
   onJobClick?: (job: BoardJob, e?: ReactMouseEvent) => void;
   onCardMenu?: (job: BoardJob) => (e: ReactMouseEvent) => void;
   picked?: Set<string>;
@@ -716,9 +749,15 @@ function Cell(p: CellProps) {
       data-past={past}
       data-planned={!p.person || undefined}
       data-me={p.mine || undefined}
-      onDoubleClick={() => p.editable && p.onStartAdd()}
+      onDoubleClick={() => !p.singleClick && p.editable && p.onStartAdd()}
+      onClick={p.singleClick ? (e) => {
+        // Only the day's own space: a card, a to-do or the hours open their own thing.
+        if (!p.editable || (e.target as Element).closest(".tb-card, button, a, input, select, textarea, [role=button]")) return;
+        p.onStartAdd();
+      } : undefined}
       onContextMenu={p.onContextMenu}
-      title={p.editable ? "Double-click to add a job" : "You can't change this row"}
+      data-click-add={(p.singleClick && p.editable) || undefined}
+      title={p.editable ? (p.singleClick ? "Click to add a job" : "Double-click to add a job") : "You can't change this row"}
     >
       {p.away && <span className="tb-away">{AWAY_LABEL[p.away]}</span>}
       {p.dayView ? (

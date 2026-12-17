@@ -536,3 +536,9 @@ a.tbn-face:hover .tbn-title { text-decoration: underline; }
 .tb-person[draggable="true"] { cursor: grab; }
 .tb-person[data-dragging] { opacity: .5; }
 .tb-corner .tbp-link { font-size: 10px; }
+
+/* The add window's Job / Time away tabs (v0.12.0). */
+.tb-tabs { display: flex; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid var(--tb-border); }
+.tb-panel .tb-tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--tb-muted); }
+.tb-panel .tb-tabs button[aria-selected="true"] { color: var(--tb-accent); border-bottom-color: var(--tb-accent); }
+.tb-cell[data-click-add] { cursor: pointer; }

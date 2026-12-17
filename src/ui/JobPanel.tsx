@@ -60,6 +60,8 @@ export interface JobPanelProps {
   onSave(input: JobPatch | Omit<NewJob, "team">): Promise<boolean>;
   onDelete?(): Promise<boolean>;
   onClose(): void;
+  /** Above the form: the add window's Job / Time away tabs (v0.12.0). */
+  tabs?: ReactNode;
 }
 
 const STATUSES: JobStatus[] = ["Scheduled", "In Progress", "Completed", "Cancelled"];
@@ -277,6 +279,7 @@ export function JobPanel(p: JobPanelProps) {
           {!isNew && <span className="tb-panel-status" data-status={form.status}>{form.status}</span>}
           <button type="button" className="tb-panel-x" onClick={p.onClose} aria-label="Close">×</button>
         </header>
+        {p.tabs}
 
         <div className="tb-panel-body">
           {locked && <p className="tb-panel-note">{p.lockedReason ?? "You can look at this job but not change it."}</p>}
