@@ -283,3 +283,11 @@ Sam, 17 Dec 2026: "the week to show the actual week not next 7 days, with option
 ## Dates over the planned work panel (v0.16.1)
 
 Sam, 17 Dec 2026: "Can i have another day date header for the planned work please". With `plannedPanel`, the panel above the board now has its own row of day headers, the same as the board's, so the dates are there without looking down. Both light up together on hover.
+
+## Show switches, arrows in the jobs list, and an Absence list (v0.17.0)
+
+Sam, 17 Dec 2026: "weekend and jobs toggles need to be clearer and in a different location", "the jobs menu thing (not job allocator) should have dropdown arrows", and "absence section in allocator needs the same makeover that jobs section got".
+
+- `showSwitches`: Weekends and the standard jobs list become labelled on/off switches under "Show", at the right of the bar. Without it, the plain buttons stay where they were.
+- The jobs list's categories have an arrow that turns when they open (every app).
+- The allocator's Absence tab starts on a list of the kinds of absence, grouped and coloured like the jobs (`absenceTone`). Picking one opens the form with it filled in, at the top. Back or Escape returns to the list.

@@ -516,7 +516,7 @@ a.tbn-face:hover .tbn-title { text-decoration: underline; }
 .tbj-head { display: flex; align-items: baseline; gap: 6px; }
 .tbj-head .tb-quiet { font-size: 11px; }
 .tbj-search { font: inherit; font-size: 12px; padding: 4px 6px; border: 1px solid var(--tb-border); border-radius: var(--tb-radius); }
-.tbj-cat-head { width: 100%; display: flex; justify-content: space-between; font: inherit; font-size: 12px; font-weight: 600; text-align: left; padding: 4px 6px; border: 0; border-radius: 4px; background: var(--tb-soft); color: inherit; cursor: pointer; }
+.tbj-cat-head { width: 100%; display: flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; font-weight: 600; text-align: left; padding: 4px 6px; border: 0; border-radius: 4px; background: var(--tb-soft); color: inherit; cursor: pointer; }
 .tbj-list { display: grid; gap: 4px; padding: 4px 0 4px 6px; }
 .tbj-chip { display: flex; justify-content: space-between; gap: 6px; padding: 3px 6px; font-size: 12px; border: 1px solid var(--tb-border); border-radius: 4px; background: #fff; cursor: grab; }
 .tbj-chip[data-dragging] { opacity: .7; box-shadow: var(--stri-shadow-lg, 0 4px 12px rgba(0,0,0,.2)); }
@@ -627,3 +627,25 @@ a.tbn-face:hover .tbn-title { text-decoration: underline; }
 /* v0.16.0: the range in view, and the weekends button's count of hidden work. */
 .tb-range { font-weight: 600; font-size: 13px; white-space: nowrap; }
 .tb-count-warn { background: var(--stri-warn, #b45309); color: #fff; }
+
+/* v0.17.0: "Show" switches at the right of the bar */
+.tb-switches { display: inline-flex; align-items: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--tb-border); }
+.tb-switches-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tb-muted); }
+.tb-bar .tb-switch { display: inline-flex; align-items: center; gap: 8px; border: 1px solid transparent; background: transparent; padding: 5px 9px; border-radius: 99px; font-size: 13px; color: var(--stri-fg, #1d2430); cursor: pointer; }
+.tb-bar .tb-switch:hover { background: color-mix(in srgb, var(--tb-accent) 8%, transparent); border-color: color-mix(in srgb, var(--tb-accent) 25%, transparent); }
+.tb-switch-track { position: relative; flex: none; width: 30px; height: 17px; border-radius: 99px; background: color-mix(in srgb, var(--tb-muted) 45%, transparent); transition: background .15s; }
+.tb-switch-track > span { position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .15s; }
+.tb-switch[aria-checked="true"] .tb-switch-track { background: var(--tb-accent); }
+.tb-switch[aria-checked="true"] .tb-switch-track > span { transform: translateX(13px); }
+.tb-switch .tb-count { margin-left: 0; }
+@media (prefers-reduced-motion: reduce) { .tb-switch-track, .tb-switch-track > span { transition: none; } }
+.tbj-cat-name { flex: 1; }
+.tbj-chev { flex: none; width: 7px; height: 7px; margin: 0 3px 3px 1px; border-right: 2px solid var(--tb-muted); border-bottom: 2px solid var(--tb-muted); transform: rotate(-45deg); transition: transform .15s; }
+.tbj-cat-head[aria-expanded="true"] .tbj-chev { transform: rotate(45deg); margin-bottom: 4px; border-color: var(--tb-accent); }
+.tbj-cat-head:hover { background: color-mix(in srgb, var(--tb-accent) 10%, var(--tb-soft)); }
+@media (prefers-reduced-motion: reduce) { .tbj-chev { transition: none; } }
+.tba-lead { margin: 0; font-size: 12px; }
+.tba-win button.tba-chip { font: inherit; font-size: 13px; text-align: left; border: 1px solid var(--tb-border); border-left: 4px solid var(--tba-tone, var(--tb-accent)); }
+.tba-win button.tba-chip:hover { background: color-mix(in srgb, var(--tba-tone, var(--tb-accent)) 7%, #fff); }
+.tba-win button.tba-chip-away { cursor: pointer; background: #fff; padding: 7px 10px; }
+.tba-chip-away .tba-chip-name { white-space: normal; }

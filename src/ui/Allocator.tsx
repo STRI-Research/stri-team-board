@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DragOverlay, useDndMonitor, useDraggable } from "@dnd-kit/core";
-import type { JobTemplateOption } from "../types";
+import { AWAY_REASON_LABELS, type AwayReason, type JobTemplateOption } from "../types";
 import { TEMPLATE_DRAG } from "./JobsPalette";
 import { useMovable } from "./movable";
 
@@ -32,7 +32,16 @@ export interface AllocTarget {
   day: string;
 }
 
-type View = { kind: "list" } | { kind: "job"; template: JobTemplateOption | null } | { kind: "absence" };
+type View = { kind: "list" } | { kind: "job"; template: JobTemplateOption | null } | { kind: "absence"; reason?: AwayReason };
+
+/** The kinds of absence, grouped like the jobs (v0.17.0). */
+const ABSENCE_GROUPS: { name: string; reasons: AwayReason[] }[] = [
+  { name: "Leave", reasons: ["annual_leave", "toil", "bank_holiday", "non_working_day"] },
+  { name: "Unwell or personal", reasons: ["sick", "personal"] },
+  { name: "Working elsewhere", reasons: ["wfh", "offsite"] },
+  { name: "Other", reasons: ["other"] },
+];
+
 
 function prettyDate(ymd: string): string {
   const [y, m, d] = ymd.split("-").map(Number);
@@ -53,8 +62,10 @@ export interface AllocatorProps {
   startOn?: "list" | "absence";
   /** The job form for the target, a standard job filled in or none (embedded JobPanel). */
   renderJob(template: JobTemplateOption | null, done: () => void): ReactNode;
-  /** The absence form for the target (embedded AwayDialog). */
-  renderAbsence(done: () => void): ReactNode;
+  /** The absence form for the target (embedded AwayDialog), the kind of absence chosen from the list. */
+  renderAbsence(reason: AwayReason, done: () => void): ReactNode;
+  /** The colour absences wear on the board. */
+  absenceTone?: string;
   /** A line under the list: where standard jobs are kept. */
   footnote?: ReactNode;
   onClose(): void;
@@ -75,7 +86,9 @@ export function Allocator(p: AllocatorProps) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       // A form open inside goes back to the list first; the list closes the window.
-      if (view.kind === "job") toList(); else p.onClose();
+      if (view.kind === "job") toList();
+      else if (view.kind === "absence" && view.reason) setView({ kind: "absence" });
+      else p.onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -146,9 +159,27 @@ export function Allocator(p: AllocatorProps) {
             {p.renderJob(view.template, toList)}
           </div>
         )}
-        {view.kind === "absence" && (
-          <div className="tba-form" key={`away:${key}`}>
-            {p.renderAbsence(toList)}
+        {view.kind === "absence" && !view.reason && (
+          <div className="tba-list" style={p.absenceTone ? ({ "--tba-tone": p.absenceTone } as CSSProperties) : undefined}>
+            <p className="tb-quiet tba-lead">Choose the kind of absence, then the dates.</p>
+            {ABSENCE_GROUPS.map((g) => (
+              <section key={g.name} className="tba-cat">
+                <h3><span>{g.name}</span></h3>
+                <div className="tba-grid">
+                  {g.reasons.map((r) => (
+                    <button key={r} type="button" className="tba-chip tba-chip-away" onClick={() => setView({ kind: "absence", reason: r })}
+                      title={`Add ${AWAY_REASON_LABELS[r].toLowerCase()}`}>
+                      <span className="tba-chip-name">{AWAY_REASON_LABELS[r]}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+        {view.kind === "absence" && view.reason && (
+          <div className="tba-form" key={`away:${key}:${view.reason}`}>
+            {p.renderAbsence(view.reason, () => setView({ kind: "absence" }))}
           </div>
         )}
       </div>

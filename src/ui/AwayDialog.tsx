@@ -33,17 +33,19 @@ export interface AwayDialogProps {
   embedded?: boolean;
   /** Saved: the allocator goes back to its list; a dialog closes. */
   onSaved?(): void;
+  /** The kind of absence to start on: chosen from the allocator's list (v0.17.0). */
+  initialReason?: AwayReason;
 }
 
 const HALF_HOUR = 0.5;
 const round = (h: number) => Math.round(h * 100) / 100;
 const fmt = (h: number) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/, "")}h`;
 
-export function AwayDialog({ people, personId: first, date, allowWholeTeam, source, onMark, onClose, tabs, note, movable, embedded, onSaved }: AwayDialogProps) {
+export function AwayDialog({ people, personId: first, date, allowWholeTeam, source, onMark, onClose, tabs, note, movable, embedded, onSaved, initialReason }: AwayDialogProps) {
   const mv = useMovable(!!movable);
   const [personId, setPersonId] = useState(first);
   const [wholeTeam, setWholeTeam] = useState(false);
-  const [reason, setReason] = useState<AwayReason>("annual_leave");
+  const [reason, setReason] = useState<AwayReason>(initialReason ?? "annual_leave");
   const [startDate, setStart] = useState(date);
   const [endDate, setEnd] = useState(date);
   const [includeWeekends, setWeekends] = useState(false);
@@ -91,10 +93,19 @@ export function AwayDialog({ people, personId: first, date, allowWholeTeam, sour
     if (ok) (onSaved ?? onClose)();
   }
 
+  const reasonField = (
+    <label className="tb-field">
+      <span>{initialReason ? "Kind of absence" : "Reason"}</span>
+      <select value={reason} onChange={(e) => setReason(e.target.value as AwayReason)}>
+        {AWAY_REASONS.map((r) => <option key={r} value={r}>{AWAY_REASON_LABELS[r]}</option>)}
+      </select>
+    </label>
+  );
+
   const body = (
       <form ref={mv.ref} style={mv.style} className={embedded ? "tb-embedded" : "tb-panel tb-dialog"} role={embedded ? undefined : "dialog"}
         aria-modal={embedded ? undefined : true} aria-label={embedded ? "Absence" : undefined} aria-labelledby={embedded ? undefined : "tb-away-title"} onSubmit={save}
-        onKeyDown={(e) => e.key === "Escape" && onClose()}>
+        onKeyDown={(e) => !embedded && e.key === "Escape" && onClose()}>
         {!embedded && <header className="tb-panel-head" {...mv.handle}>
           <h2 id="tb-away-title">Mark away</h2>
           <button type="button" className="tb-panel-x" onClick={onClose} aria-label="Close">×</button>
@@ -105,6 +116,7 @@ export function AwayDialog({ people, personId: first, date, allowWholeTeam, sour
             {note ?? <>The board shows only Away, WFH or Off-site. The reason and note are seen on Research Administration&apos;s
             Absence tab, by the person, and by their team&apos;s admins.</>}
           </p>
+          {initialReason && reasonField}
           <label className="tb-field">
             <span>Who</span>
             <select value={personId} onChange={(e) => setPersonId(e.target.value)} disabled={wholeTeam} autoFocus>
@@ -132,12 +144,7 @@ export function AwayDialog({ people, personId: first, date, allowWholeTeam, sour
             <input type="checkbox" checked={includeWeekends} onChange={(e) => setWeekends(e.target.checked)} />
             Include weekends <span className="tb-quiet">(skipped unless ticked)</span>
           </label>
-          <label className="tb-field">
-            <span>Reason</span>
-            <select value={reason} onChange={(e) => setReason(e.target.value as AwayReason)}>
-              {AWAY_REASONS.map((r) => <option key={r} value={r}>{AWAY_REASON_LABELS[r]}</option>)}
-            </select>
-          </label>
+          {!initialReason && reasonField}
           {isToil && (
             <fieldset className="tb-toil">
               <legend>Time off in lieu</legend>

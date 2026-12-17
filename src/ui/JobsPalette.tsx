@@ -36,7 +36,7 @@ export function JobsPalette({ templates, onClose }: { templates: JobTemplateOpti
       {groups.map(([cat, list]) => (
         <section key={cat} className="tbj-cat">
           <button type="button" className="tbj-cat-head" aria-expanded={open === cat || !!search} onClick={() => setOpen(open === cat ? null : cat)}>
-            <span>{cat}</span><span className="tb-quiet">{list.length}</span>
+            <span className="tbj-chev" aria-hidden /><span className="tbj-cat-name">{cat}</span><span className="tb-quiet">{list.length}</span>
           </button>
           {(open === cat || !!search) && <div className="tbj-list">{list.map((t) => <Chip key={t.id} t={t} />)}</div>}
         </section>

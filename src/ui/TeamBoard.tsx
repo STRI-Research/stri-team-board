@@ -116,6 +116,11 @@ export interface TeamBoardProps {
   weekendToggle?: boolean;
   /** More views beside Day, Week and Month, that the app shows itself (the Consulting Planner's Year) (v0.16.0). */
   extraModes?: { label: string; onSelect(): void }[];
+  /** Weekends and the standard jobs list as labelled on/off switches at the right of the bar,
+   *  under "Show", instead of plain buttons among the views (v0.17.0). */
+  showSwitches?: boolean;
+  /** The colour of absences, for the allocator's Absence list (v0.17.0). */
+  absenceTone?: string;
   /** A job to open once it is in view: a link from another app, such as a trial's jobs in
    *  Research Trials. Pass `start` as the job's day so it is loaded. */
   openJobId?: string;
@@ -586,7 +591,7 @@ export function TeamBoard(props: TeamBoardProps) {
             <button key={x.label} type="button" aria-pressed={false} onClick={x.onSelect}>{x.label}</button>
           ))}
         </div>
-        {props.weekendToggle && board.mode !== "day" && (
+        {!props.showSwitches && props.weekendToggle && board.mode !== "day" && (
           <button type="button" className="tb-weekends" aria-pressed={weekends} onClick={toggleWeekends}
             title={weekends ? "Hide Saturday and Sunday" : weekendJobs ? `${weekendJobs} ${weekendJobs === 1 ? "job" : "jobs"} on the weekend, hidden` : "Show Saturday and Sunday"}>
             Weekends{weekendJobs > 0 && <span className="tb-count tb-count-warn">{weekendJobs}</span>}
@@ -599,7 +604,7 @@ export function TeamBoard(props: TeamBoardProps) {
         {marking && markable.length > 0 && !props.awayWithJobs && !props.allocator && (
           <button type="button" onClick={() => startAway(markable[0].id, now)}>Mark away</button>
         )}
-        {!readOnly && (templates?.length ?? 0) > 0 && (
+        {!props.showSwitches && !readOnly && (templates?.length ?? 0) > 0 && (
           <button type="button" aria-pressed={palette} onClick={togglePalette} title="Standard jobs to drag onto the board">Jobs</button>
         )}
         {extras && !readOnly && (
@@ -609,6 +614,28 @@ export function TeamBoard(props: TeamBoardProps) {
           </button>
         )}
         <span className="tb-spacer" />
+        {props.showSwitches && (
+          <div className="tb-switches" role="group" aria-label="Show">
+            <span className="tb-switches-label">Show</span>
+            {props.weekendToggle && board.mode !== "day" && (
+              <button type="button" role="switch" className="tb-switch" aria-checked={weekends} onClick={toggleWeekends}
+                title={weekends ? "Hide Saturday and Sunday" : "Show Saturday and Sunday"}>
+                <span className="tb-switch-track" aria-hidden><span /></span>
+                Weekends
+                {!weekends && weekendJobs > 0 && (
+                  <span className="tb-count tb-count-warn" title={`${weekendJobs} ${weekendJobs === 1 ? "job" : "jobs"} on the weekend, hidden`}>{weekendJobs}</span>
+                )}
+              </button>
+            )}
+            {!readOnly && (templates?.length ?? 0) > 0 && (
+              <button type="button" role="switch" className="tb-switch" aria-checked={palette} onClick={togglePalette}
+                title="A list of the standard jobs, to drag onto the board">
+                <span className="tb-switch-track" aria-hidden><span /></span>
+                Job list
+              </button>
+            )}
+          </div>
+        )}
         {actions}
       </div>
       {board.error && <div className="tb-error" role="alert">{board.error}</div>}
@@ -688,6 +715,7 @@ export function TeamBoard(props: TeamBoardProps) {
             targetName={row?.name ?? (t?.rowId === null ? `${team} planned work` : null)}
             templates={(templates ?? [])}
             toneOf={(c) => props.categoryTones?.[c]}
+            absenceTone={props.absenceTone}
             canAbsence={!!awaySource?.mark && markable.length > 0 && t?.rowId !== null}
             startOn={alloc.startOn}
             footnote={props.allocatorNote}
@@ -708,9 +736,10 @@ export function TeamBoard(props: TeamBoardProps) {
                 onClose={done}
               />
             )}
-            renderAbsence={(done) => who ? (
+            renderAbsence={(reason, done) => who ? (
               <AwayDialog
                 embedded
+                initialReason={reason}
                 people={markable.filter((r) => !r.guest || r.id === who).map((r) => ({ id: r.id, name: r.name, guest: r.guest }))}
                 personId={who}
                 date={t?.day ?? now}
