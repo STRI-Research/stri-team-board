@@ -230,7 +230,7 @@ Sam, 10 Dec 2026: only Administration posts news and H&S notes. Every other team
 - Leave out `post` and `remove` and `NewsPage` only reads. It says notes are posted in Administration, with a link when `postHref` is given.
 - Administration's API refuses posts, deletes and AI drafts from the other apps' keys too.
 
-## Your own row and the planned work row are marked (v0.11.0)
+## Your own row and the planned work row are marked (v0.11.1)
 
 So an app can style them. Nothing looks different until it does.
 
