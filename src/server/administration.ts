@@ -147,12 +147,37 @@ export class AdministrationError extends Error {
   }
 }
 
+/**
+ * A stored file's path as Administration made it (`prefix/uuid-name.ext`,
+ * letters, digits, `_`, `.` and `-` only), turned into URL segments. Null for
+ * anything else: an empty, `.` or `..` segment, `%`, `\\` or `:`. Without
+ * this, `..` passes through encodeURIComponent unchanged and the URL parser
+ * collapses it, so `files/../../staff` would reach GET /api/v1/staff with
+ * this app's key instead of the file route (F-527).
+ */
+export function storedFilePath(path: string): string | null {
+  if (typeof path !== "string" || path.length === 0 || path.length > 512) return null;
+  if (!/^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/.test(path)) return null;
+  const segments = path.split("/");
+  if (segments.some((s) => /^\.+$/.test(s))) return null;
+  return segments.map(encodeURIComponent).join("/");
+}
+
+function refuseDotSegments(path: string): void {
+  if (path.split("?")[0].split("/").some((seg) => /^\.+$/.test(seg))) {
+    throw new AdministrationError(400, "", `Refused a path with a dot segment: ${path.split("?")[0]}`);
+  }
+}
+
 export function administration(opts: AdministrationOptions) {
   const base = opts.baseUrl.replace(/\/+$/, "");
   const f = opts.fetch ?? fetch;
 
   async function call<T>(path: string, init: RequestInit & { actor?: string } = {}): Promise<T> {
     const { actor, ...rest } = init;
+    // An id of "." or ".." survives encodeURIComponent and would be collapsed
+    // by the URL parser into a different endpoint. Refuse it outright.
+    refuseDotSegments(path);
     const res = await f(`${base}/api/v1${path}`, {
       ...rest,
       redirect: "manual",
@@ -179,6 +204,7 @@ export function administration(opts: AdministrationOptions) {
 
   /** A multipart upload (an attachment), refused as `call` refuses. */
   async function upload<T>(path: string, form: FormData, actor?: string): Promise<T> {
+    refuseDotSegments(path);
     const res = await f(`${base}/api/v1${path}`, {
       method: "POST",
       redirect: "manual",
@@ -333,7 +359,9 @@ export function administration(opts: AdministrationOptions) {
      * Null when there is no such file.
      */
     async trainingFile(path: string): Promise<Response | null> {
-      const res = await f(`${base}/api/v1/training/files/${path.split("/").map(encodeURIComponent).join("/")}`, {
+      const safe = storedFilePath(path);
+      if (safe === null) return null;
+      const res = await f(`${base}/api/v1/training/files/${safe}`, {
         redirect: "manual",
         headers: { authorization: `Bearer ${opts.apiKey}`, ...(opts.bypassToken ? { "x-vercel-protection-bypass": opts.bypassToken } : {}) },
         cache: "no-store",
@@ -384,7 +412,9 @@ export function administration(opts: AdministrationOptions) {
 
     /** A standing announcement's image, as a Response to send on from a route behind this app's sign-in. Null when there is none. */
     async newsFile(path: string): Promise<Response | null> {
-      const res = await f(`${base}/api/v1/news/files/${path.split("/").map(encodeURIComponent).join("/")}`, {
+      const safe = storedFilePath(path);
+      if (safe === null) return null;
+      const res = await f(`${base}/api/v1/news/files/${safe}`, {
         redirect: "manual",
         headers: { authorization: `Bearer ${opts.apiKey}`, ...(opts.bypassToken ? { "x-vercel-protection-bypass": opts.bypassToken } : {}) },
         cache: "no-store",
@@ -504,7 +534,9 @@ export function administration(opts: AdministrationOptions) {
     },
     /** An attachment's bytes, as a Response to send on from a route behind this app's sign-in. Null when there is none. */
     async jobFile(path: string): Promise<Response | null> {
-      const res = await f(`${base}/api/v1/job-files/${path.split("/").map(encodeURIComponent).join("/")}`, {
+      const safe = storedFilePath(path);
+      if (safe === null) return null;
+      const res = await f(`${base}/api/v1/job-files/${safe}`, {
         redirect: "manual",
         headers: { authorization: `Bearer ${opts.apiKey}`, ...(opts.bypassToken ? { "x-vercel-protection-bypass": opts.bypassToken } : {}) },
         cache: "no-store",
