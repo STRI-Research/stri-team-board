@@ -229,3 +229,10 @@ Sam, 10 Dec 2026: only Administration posts news and H&S notes. Every other team
 
 - Leave out `post` and `remove` and `NewsPage` only reads. It says notes are posted in Administration, with a link when `postHref` is given.
 - Administration's API refuses posts, deletes and AI drafts from the other apps' keys too.
+
+## Your own row and the planned work row are marked (v0.11.0)
+
+So an app can style them. Nothing looks different until it does.
+
+- The signed-in person's name cell and day cells carry `data-me` (from the `me` prop).
+- The planned work row's day cells carry `data-planned`, as its name cell already did.

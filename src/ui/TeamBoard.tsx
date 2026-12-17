@@ -474,7 +474,7 @@ export function TeamBoard(props: TeamBoardProps) {
             {layout.rows.map((row) => {
               const open = todoDays.filter((t) => t.staffId === row.id && !t.done).length;
               return (
-                <Row key={row.id} row={row}
+                <Row key={row.id} row={row} mine={!!props.me && row.id === props.me}
                   todos={extras && !row.planned && !row.guest ? { open, onOpen: () => setTodosFor({ id: row.id, name: row.name }) } : undefined}
                   order={row.member ? { dragging: dragRow === row.id, onStart: () => setDragRow(row.id), onDrop: () => dropRow(row.id) } : undefined}>
                   {board.days.map((d) => {
@@ -496,6 +496,7 @@ export function TeamBoard(props: TeamBoardProps) {
                         compact={board.mode === "month"}
                         team={team}
                         person={person}
+                        mine={!!props.me && row.id === props.me}
                         todos={extras && person ? todosByCell.get(key) : undefined}
                         onTick={tick}
                         extra={extras && person ? extraByCell.get(key) ?? null : null}
@@ -630,8 +631,10 @@ export function TeamBoard(props: TeamBoardProps) {
   );
 }
 
-function Row({ row, todos, order, children }: {
+function Row({ row, mine, todos, order, children }: {
   row: BoardRow;
+  /** The signed-in person's own row: marked `data-me` for an app to style. */
+  mine?: boolean;
   todos?: { open: number; onOpen(): void };
   /** The viewer's own order: drag a person's name onto another's. */
   order?: { dragging: boolean; onStart(): void; onDrop(): void };
@@ -639,7 +642,7 @@ function Row({ row, todos, order, children }: {
 }) {
   return (
     <>
-      <div className="tb-person" data-planned={row.planned || undefined} data-guest={row.guest || undefined} data-dragging={order?.dragging || undefined}
+      <div className="tb-person" data-planned={row.planned || undefined} data-me={mine || undefined} data-guest={row.guest || undefined} data-dragging={order?.dragging || undefined}
         draggable={!!order} onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; order?.onStart(); }}
         onDragOver={(e) => { if (order) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); order?.onDrop(); }}
         title={order ? "Drag to put the rows in your own order" : undefined}>
@@ -672,6 +675,8 @@ interface CellProps {
   team: Team;
   /** A person's row (not the team's planned work). */
   person: boolean;
+  /** The signed-in person's own row, for an app to style. */
+  mine?: boolean;
   todos?: TodoDay[];
   onTick(t: TodoDay): void;
   /** Overtime or TOIL recorded on this day. */
@@ -709,6 +714,8 @@ function Cell(p: CellProps) {
       data-crowded={p.crowded || undefined}
       data-locked={!p.editable || undefined}
       data-past={past}
+      data-planned={!p.person || undefined}
+      data-me={p.mine || undefined}
       onDoubleClick={() => p.editable && p.onStartAdd()}
       onContextMenu={p.onContextMenu}
       title={p.editable ? "Double-click to add a job" : "You can't change this row"}
