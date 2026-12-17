@@ -29,13 +29,17 @@ export interface AwayDialogProps {
   note?: ReactNode;
   /** Move the window by its title bar (v0.13.0). */
   movable?: boolean;
+  /** Inside the allocator (v0.14.0): the form alone, no backdrop or title bar. */
+  embedded?: boolean;
+  /** Saved: the allocator goes back to its list; a dialog closes. */
+  onSaved?(): void;
 }
 
 const HALF_HOUR = 0.5;
 const round = (h: number) => Math.round(h * 100) / 100;
 const fmt = (h: number) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/, "")}h`;
 
-export function AwayDialog({ people, personId: first, date, allowWholeTeam, source, onMark, onClose, tabs, note, movable }: AwayDialogProps) {
+export function AwayDialog({ people, personId: first, date, allowWholeTeam, source, onMark, onClose, tabs, note, movable, embedded, onSaved }: AwayDialogProps) {
   const mv = useMovable(!!movable);
   const [personId, setPersonId] = useState(first);
   const [wholeTeam, setWholeTeam] = useState(false);
@@ -84,17 +88,17 @@ export function AwayDialog({ people, personId: first, date, allowWholeTeam, sour
       toilHours: isToil ? toilHours : undefined,
     }).catch((err: unknown) => { setError(err instanceof Error ? err.message : String(err)); return false; });
     setSaving(false);
-    if (ok) onClose();
+    if (ok) (onSaved ?? onClose)();
   }
 
-  return (
-    <div className="tb-panel-backdrop tb-dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form ref={mv.ref} style={mv.style} className="tb-panel tb-dialog" role="dialog" aria-modal="true" aria-labelledby="tb-away-title" onSubmit={save}
+  const body = (
+      <form ref={mv.ref} style={mv.style} className={embedded ? "tb-embedded" : "tb-panel tb-dialog"} role={embedded ? undefined : "dialog"}
+        aria-modal={embedded ? undefined : true} aria-label={embedded ? "Absence" : undefined} aria-labelledby={embedded ? undefined : "tb-away-title"} onSubmit={save}
         onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <header className="tb-panel-head" {...mv.handle}>
+        {!embedded && <header className="tb-panel-head" {...mv.handle}>
           <h2 id="tb-away-title">Mark away</h2>
           <button type="button" className="tb-panel-x" onClick={onClose} aria-label="Close">×</button>
-        </header>
+        </header>}
         {tabs}
         <div className="tb-panel-body">
           <p className="tb-panel-note">
@@ -171,10 +175,15 @@ export function AwayDialog({ people, personId: first, date, allowWholeTeam, sour
         </div>
         <footer className="tb-panel-foot">
           <span className="tb-spacer" />
-          <button type="button" onClick={onClose} disabled={saving}>Cancel</button>
-          <button type="submit" className="tb-primary" disabled={saving}>{saving ? "Saving…" : "Mark away"}</button>
+          <button type="button" onClick={onClose} disabled={saving}>{embedded ? "Back" : "Cancel"}</button>
+          <button type="submit" className="tb-primary" disabled={saving}>{saving ? "Saving…" : embedded ? "Add absence" : "Mark away"}</button>
         </footer>
       </form>
+  );
+  if (embedded) return body;
+  return (
+    <div className="tb-panel-backdrop tb-dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      {body}
     </div>
   );
 }

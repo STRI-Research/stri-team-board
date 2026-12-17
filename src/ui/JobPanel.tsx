@@ -16,7 +16,7 @@ import { useMovable } from "./movable";
 
 export type PanelTarget =
   | { kind: "edit"; job: BoardJob }
-  | { kind: "new"; assigneeId: string | null; date: string | null };
+  | { kind: "new"; assigneeId: string | null; date: string | null; template?: JobTemplateOption | null };
 
 /**
  * A tool's own fields in the job panel (v0.8.0): their values travel with the
@@ -65,6 +65,10 @@ export interface JobPanelProps {
   tabs?: ReactNode;
   /** Move the window by its title bar (v0.13.0). */
   movable?: boolean;
+  /** Inside the allocator (v0.14.0): the form alone, no backdrop or title bar. */
+  embedded?: boolean;
+  /** The Cancel button's words when embedded ("Back"). */
+  cancelLabel?: string;
 }
 
 const STATUSES: JobStatus[] = ["Scheduled", "In Progress", "Completed", "Cancelled"];
@@ -83,7 +87,11 @@ interface Form {
 
 function initial(t: PanelTarget, fields?: JobFields): Form {
   if (t.kind === "new") {
-    return { templateId: "", label: "", assigneeId: t.assigneeId ?? PLANNED_ROW, date: t.date ?? "", status: "Scheduled", hours: "", notes: "", extra: fields?.initial(null) ?? {} };
+    const tm = t.template;
+    return {
+      templateId: tm?.id ?? "", label: "", assigneeId: t.assigneeId ?? PLANNED_ROW, date: t.date ?? "", status: "Scheduled",
+      hours: tm?.hours != null ? String(tm.hours) : "", notes: "", extra: fields?.initial(null) ?? {},
+    };
   }
   const j = t.job;
   return {
@@ -272,17 +280,17 @@ export function JobPanel(p: JobPanelProps) {
     idle: "autosaves while you type", dirty: "• unsaved", saving: "• saving…", saved: `✓ saved at ${autosave.at ?? ""}`, failed: "! save failed: it will retry as you type",
   };
 
-  return (
-    <div className="tb-panel-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) p.onClose(); }}>
-      <form ref={mv.ref} style={mv.style} className="tb-panel" role="dialog" aria-modal="true" aria-label={title} onSubmit={save}>
-        <header className="tb-panel-head" {...mv.handle}>
+  const body = (
+      <form ref={mv.ref} style={mv.style} className={p.embedded ? "tb-embedded" : "tb-panel"} role={p.embedded ? undefined : "dialog"}
+        aria-modal={p.embedded ? undefined : true} aria-label={title} onSubmit={save}>
+        {!p.embedded && <header className="tb-panel-head" {...mv.handle}>
           <h2>{title}</h2>
           {!isNew && (p.target as { job: BoardJob }).job.completedViaRescue && (
             <span className="tb-panel-status tb-rescued" title="Marked complete after the fact, from the jobs left undone">Rescued</span>
           )}
           {!isNew && <span className="tb-panel-status" data-status={form.status}>{form.status}</span>}
           <button type="button" className="tb-panel-x" onClick={p.onClose} aria-label="Close">×</button>
-        </header>
+        </header>}
         {p.tabs}
 
         <div className="tb-panel-body">
@@ -402,13 +410,18 @@ export function JobPanel(p: JobPanelProps) {
             <button type="button" className="tb-danger" onClick={del} disabled={busy}>Delete</button>
           )}
           <span className="tb-spacer" />
-          <button type="button" onClick={p.onClose} disabled={busy}>{locked ? "Close" : "Cancel"}</button>
+          <button type="button" onClick={p.onClose} disabled={busy}>{locked ? "Close" : p.cancelLabel ?? "Cancel"}</button>
           {!locked && !isNew && (wasDone
             ? <button type="button" onClick={reopen} disabled={busy}>Reopen</button>
             : <button type="button" onClick={complete} disabled={busy}>Save &amp; mark complete</button>)}
           {!locked && <button type="submit" className="tb-primary" disabled={busy}>{busy ? "Saving…" : isNew ? "Add job" : wasDone ? "Save changes" : "Save"}</button>}
         </footer>
       </form>
+  );
+  if (p.embedded) return body;
+  return (
+    <div className="tb-panel-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) p.onClose(); }}>
+      {body}
     </div>
   );
 }

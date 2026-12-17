@@ -18,6 +18,7 @@ import {
 import type { BoardExtras } from "../extras-client";
 import { useBoard } from "./use-board";
 import { JobPanel, type JobFields, type PanelTarget } from "./JobPanel";
+import { Allocator, type AllocTarget } from "./Allocator";
 import { JobsPalette } from "./JobsPalette";
 import { BulkBar } from "./BulkBar";
 import { DayTrack } from "./DayTrack";
@@ -96,6 +97,13 @@ export interface TeamBoardProps {
   awayNote?: ReactNode;
   /** The job and away windows move by their title bar, and stay where they were left (v0.13.0). */
   movable?: boolean;
+  /** Adding work and marking someone away happen in the job allocator, a window
+   *  beside the board that keeps a person and day as its target (v0.14.0). */
+  allocator?: boolean;
+  /** A category's colour in the allocator, by category name. */
+  categoryTones?: Record<string, string>;
+  /** The allocator's footnote: where the standard jobs are kept. */
+  allocatorNote?: ReactNode;
   /** A job to open once it is in view: a link from another app, such as a trial's jobs in
    *  Research Trials. Pass `start` as the job's day so it is loaded. */
   openJobId?: string;
@@ -173,6 +181,8 @@ export function TeamBoard(props: TeamBoardProps) {
   const markable = layout.rows.filter((r) => !r.planned && canMarkAway(r.id));
   const [menu, setMenu] = useState<{ x: number; y: number; rowId: string; name: string; day: string } | null>(null);
   const [awayFor, setAwayFor] = useState<{ personId: string; date: string } | null>(null);
+  // The job allocator: open, with who and when the next job lands on.
+  const [alloc, setAlloc] = useState<{ target: AllocTarget | null; startOn: "list" | "absence"; n: number } | null>(null);
 
   // ── The extras: week plan, to-dos, overtime / TOIL, jobs left undone ───
   const personIds = useMemo(() => layout.rows.filter((r) => !r.planned).map((r) => r.id), [layout.rows]);
@@ -300,7 +310,13 @@ export function TeamBoard(props: TeamBoardProps) {
   }, [props.openJobId, board.loading, board.jobs]);
   const startNew = (rowId: string | null, day: string | null) => {
     if (props.onCreate) props.onCreate(rowId, day ?? now);
+    else if (props.allocator) setAlloc((a) => ({ target: { rowId, day: day ?? now }, startOn: "list", n: (a?.n ?? 0) + 1 }));
     else setPanel({ kind: "new", assigneeId: rowId, date: day });
+  };
+  /** Mark someone away: the allocator's Absence tab when there is one, else the dialog. */
+  const startAway = (personId: string, date: string) => {
+    if (props.allocator) setAlloc((a) => ({ target: { rowId: personId, day: date }, startOn: "absence", n: (a?.n ?? 0) + 1 }));
+    else setAwayFor({ personId, date });
   };
   // The toolbar's New job: onto planned work if this person may, else their own row.
   const newRow = canEditRow(PLANNED_ROW) ? null : layout.rows.find((r) => !r.planned && canEditRow(r.id))?.id ?? null;
@@ -382,7 +398,7 @@ export function TeamBoard(props: TeamBoardProps) {
     return board.update(target.job.id, input as JobPatch);
   }
 
-  // The add window's tabs: a job or time away, for the same person and day.
+  // The add window's tabs: a job or an absence, for the same person and day.
   const awayTab = !!props.awayWithJobs && !!awaySource?.mark && markable.length > 0;
   const awayPerson = (rowId: string | null) =>
     rowId && markable.some((r) => r.id === rowId) ? rowId
@@ -398,7 +414,7 @@ export function TeamBoard(props: TeamBoardProps) {
         const who = awayPerson(personId);
         if (!who) return;
         setPanel(null); setAwayFor({ personId: who, date: date ?? now });
-      }}>Time away</button>
+      }}>Absence</button>
     </div>
   ) : undefined;
 
@@ -443,8 +459,8 @@ export function TeamBoard(props: TeamBoardProps) {
         {canAdd && (
           <button type="button" className="tb-primary" onClick={() => startNew(newRow, now)}>New job</button>
         )}
-        {marking && markable.length > 0 && !props.awayWithJobs && (
-          <button type="button" onClick={() => setAwayFor({ personId: markable[0].id, date: now })}>Mark away</button>
+        {marking && markable.length > 0 && !props.awayWithJobs && !props.allocator && (
+          <button type="button" onClick={() => startAway(markable[0].id, now)}>Mark away</button>
         )}
         {!readOnly && (templates?.length ?? 0) > 0 && (
           <button type="button" aria-pressed={palette} onClick={togglePalette} title="Standard jobs to drag onto the board">Jobs</button>
@@ -533,6 +549,7 @@ export function TeamBoard(props: TeamBoardProps) {
                         onHours={canRecord ? (ev) => setHoursFor({ row, day: d, total, dayOff, x: ev.clientX, y: ev.clientY }) : undefined}
                         onStartAdd={() => startNew(row.planned ? null : row.id, d)}
                         singleClick={!!props.singleClick}
+                        targeted={!!alloc?.target && alloc.target.day === d && (alloc.target.rowId === null ? row.planned : alloc.target.rowId === row.id)}
                         onJobClick={clickJob}
                         onCardMenu={copyMenu}
                         picked={picked}
@@ -558,6 +575,53 @@ export function TeamBoard(props: TeamBoardProps) {
             </div>
           </div>
         )}
+      {alloc && (() => {
+        const t = alloc.target;
+        const row = t ? layout.rows.find((r) => (t.rowId === null ? r.planned : r.id === t.rowId)) : undefined;
+        const who = t ? awayPerson(t.rowId) : null;
+        return (
+          <Allocator
+            target={t}
+            targetName={row?.name ?? (t?.rowId === null ? `${team} planned work` : null)}
+            templates={(templates ?? [])}
+            toneOf={(c) => props.categoryTones?.[c]}
+            canAbsence={!!awaySource?.mark && markable.length > 0}
+            startOn={alloc.startOn}
+            footnote={props.allocatorNote}
+            onClose={() => setAlloc(null)}
+            renderJob={(template, done) => (
+              <JobPanel
+                embedded
+                cancelLabel="Back"
+                target={{ kind: "new", assigneeId: t?.rowId ?? null, date: t?.day ?? null, template }}
+                rows={layout.rows}
+                templates={templates}
+                readOnly={readOnly}
+                canEditRow={canEditRow}
+                canDelete={false}
+                fields={props.jobFields}
+                client={extras}
+                onSave={(input) => savePanel({ kind: "new", assigneeId: t?.rowId ?? null, date: t?.day ?? null }, input)}
+                onClose={done}
+              />
+            )}
+            renderAbsence={(done) => who ? (
+              <AwayDialog
+                embedded
+                people={markable.filter((r) => !r.guest || r.id === who).map((r) => ({ id: r.id, name: r.name, guest: r.guest }))}
+                personId={who}
+                date={t?.day ?? now}
+                allowWholeTeam={layout.rows.filter((r) => !r.planned && !r.guest).every((r) => canMarkAway(r.id))}
+                source={awaySource!}
+                onMark={markAway}
+                onClose={done}
+                onSaved={done}
+                note={props.awayNote}
+              />
+            ) : <p className="tb-quiet tba-empty">There's no one you can mark away.</p>}
+          />
+        );
+      })()}
       </DndContext>
 
       {menu && (
@@ -572,7 +636,7 @@ export function TeamBoard(props: TeamBoardProps) {
               </button>
             )}
             {awaySource?.mark && menu.rowId !== PLANNED_ROW && canMarkAway(menu.rowId) && (
-              <button type="button" role="menuitem" autoFocus onClick={() => { setAwayFor({ personId: menu.rowId, date: menu.day }); setMenu(null); }}>
+              <button type="button" role="menuitem" autoFocus onClick={() => { startAway(menu.rowId, menu.day); setMenu(null); }}>
                 Mark away…
               </button>
             )}
@@ -722,6 +786,8 @@ interface CellProps {
   onStartAdd(): void;
   /** One click on the day's empty space adds, rather than a double-click. */
   singleClick?: boolean;
+  /** The allocator's target: where the next job lands. */
+  targeted?: boolean;
   onJobClick?: (job: BoardJob, e?: ReactMouseEvent) => void;
   onCardMenu?: (job: BoardJob) => (e: ReactMouseEvent) => void;
   picked?: Set<string>;
@@ -761,6 +827,7 @@ function Cell(p: CellProps) {
       } : undefined}
       onContextMenu={p.onContextMenu}
       data-click-add={(p.singleClick && p.editable) || undefined}
+      data-target={p.targeted || undefined}
       title={p.editable ? (p.singleClick ? "Click to add a job" : "Double-click to add a job") : "You can't change this row"}
     >
       {p.away && <span className="tb-away">{AWAY_LABEL[p.away]}</span>}

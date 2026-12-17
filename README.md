@@ -242,7 +242,7 @@ So an app can style them. Nothing looks different until it does.
 Sam, 17 Dec 2026, for the Consulting Planner. All three are off unless an app asks for them.
 
 - `singleClick`: one click on a day's empty space adds a job. Cards, to-dos and hours still open their own thing.
-- `awayWithJobs`: the add window has Job and Time away tabs for the same person and day, and the toolbar's Mark away button goes. Right-clicking a day still offers it.
+- `awayWithJobs`: the add window has Job and Absence tabs for the same person and day, and the toolbar's Mark away button goes. Right-clicking a day still offers it.
 - `awayNote`: the away form's line about who sees the reason, in the app's own words.
 
 ## Windows you can move (v0.13.0)
@@ -251,3 +251,14 @@ Sam, 17 Dec 2026: "make the window draggable like the job allocator" (stri-plann
 
 - `movable`: the job and away windows move by their title bar. They stay on screen, and the next window opens where the last was left (kept in the browser).
 - Double-click the title bar to put the window back where it started.
+
+## The job allocator (v0.14.0)
+
+Sam, 17 Dec 2026: the Planner's job allocator (stri-planning's striux-ui branch) "is more intuitive, can we replicate". Off unless an app passes `allocator`.
+
+- A window beside the board, not over it, one size whichever tab shows, moved by its title bar and opened where it was last left.
+- It carries a target: the person and day the next job lands on. Clicking a day sets it (with `singleClick`), clicking another moves it, and the day is outlined on the board.
+- Jobs: the standard jobs by category, searchable, coloured by `categoryTones`. Click one to settle its details with the person and day filled in; saving comes back to the list for the next one. Drag one onto any day to add it there and then. "+ New job" is for work that isn't on the list.
+- Absence: time away for the same person and day. Right-clicking a day and choosing to mark someone away opens this tab.
+- `allocatorNote` is the line under the list.
+- `JobPanel` and `AwayDialog` take `embedded` to sit inside it.

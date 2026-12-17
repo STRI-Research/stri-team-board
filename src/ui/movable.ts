@@ -19,22 +19,26 @@ const KEY = "stri-board-window";
 const MARGIN = 12;
 type Offset = { x: number; y: number };
 
-let shared: Offset | null = null;
-function load(): Offset {
-  if (shared) return shared;
+const shared = new Map<string, Offset>();
+function load(key: string): Offset {
+  const known = shared.get(key);
+  if (known) return known;
+  let o: Offset = { x: 0, y: 0 };
   try {
-    const o = JSON.parse(window.localStorage.getItem(KEY) ?? "null") as Offset | null;
-    if (o && typeof o.x === "number" && typeof o.y === "number") return (shared = o);
+    const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") as Offset | null;
+    if (saved && typeof saved.x === "number" && typeof saved.y === "number") o = saved;
   } catch { /* private mode */ }
-  return (shared = { x: 0, y: 0 });
+  shared.set(key, o);
+  return o;
 }
-function save(o: Offset) {
-  shared = o;
-  try { window.localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* private mode */ }
+function save(key: string, o: Offset) {
+  shared.set(key, o);
+  try { window.localStorage.setItem(key, JSON.stringify(o)); } catch { /* private mode */ }
 }
 
-export function useMovable(enabled: boolean) {
-  const ref = useRef<HTMLFormElement | null>(null);
+/** `key`: windows sharing a key share a place (the job and away windows do; the allocator has its own). */
+export function useMovable<T extends HTMLElement = HTMLFormElement>(enabled: boolean, key = KEY) {
+  const ref = useRef<T | null>(null);
   const [offset, setOffset] = useState<Offset>({ x: 0, y: 0 });
   const drag = useRef<{ px: number; py: number; ox: number; oy: number } | null>(null);
 
@@ -59,12 +63,12 @@ export function useMovable(enabled: boolean) {
   // Open where the last window was left, kept on this screen.
   useEffect(() => {
     if (!enabled) return;
-    const o = clamp(load());
+    const o = clamp(load(key));
     setOffset(o);
-    const onResize = () => setOffset((cur) => { const c = clamp(cur); save(c); return c; });
+    const onResize = () => setOffset((cur) => { const c = clamp(cur); save(key, c); return c; });
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [enabled, clamp]);
+  }, [enabled, clamp, key]);
 
   const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     if (!enabled || e.button !== 0) return;
@@ -81,7 +85,7 @@ export function useMovable(enabled: boolean) {
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       drag.current = null;
-      save(offsetNow.current);
+      save(key, offsetNow.current);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -90,7 +94,7 @@ export function useMovable(enabled: boolean) {
   const onDoubleClick = (e: ReactMouseEvent<HTMLElement>) => {
     if (!enabled || (e.target as Element).closest("button, a, input, select, textarea")) return;
     setOffset({ x: 0, y: 0 });
-    save({ x: 0, y: 0 });
+    save(key, { x: 0, y: 0 });
   };
 
   return {
